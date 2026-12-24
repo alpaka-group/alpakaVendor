@@ -269,6 +269,33 @@ namespace alpakaVendor::test::sort
         return slices;
     }
 
+    /** Queue-ordered host-to-device copy into a 1D SharedBuffer. */
+    template<typename T_Queue, typename T_HostDevice, typename T_Buffer, typename T>
+    void uploadToDevice(T_Queue& queue, T_HostDevice const& hostDevice, T_Buffer& buffer, std::vector<T> const& values)
+    {
+        using Vec1 = alpaka::Vec<std::size_t, 1u>;
+        auto hostView = alpaka::makeView(hostDevice, const_cast<T*>(values.data()), Vec1{values.size()});
+        auto deviceView = alpaka::makeView(buffer);
+        alpaka::onHost::memcpy(queue, deviceView, hostView);
+    }
+
+    /** Queue-ordered device-to-host copy from a 1D SharedBuffer; waits on the queue before returning. */
+    template<typename T, typename T_Queue, typename T_HostDevice, typename T_Buffer>
+    std::vector<T> downloadFromDevice(
+        T_Queue& queue,
+        T_HostDevice const& hostDevice,
+        T_Buffer& buffer,
+        std::size_t count)
+    {
+        using Vec1 = alpaka::Vec<std::size_t, 1u>;
+        std::vector<T> values(count);
+        auto hostView = alpaka::makeView(hostDevice, values.data(), Vec1{count});
+        auto deviceView = alpaka::makeView(buffer);
+        alpaka::onHost::memcpy(queue, hostView, deviceView);
+        alpaka::onHost::wait(queue);
+        return values;
+    }
+
     template<typename T_View>
     std::vector<std::uint8_t> snapshotBytes(T_View const& view, std::size_t byteCount)
     {

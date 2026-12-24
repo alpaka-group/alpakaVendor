@@ -1,0 +1,78 @@
+/*
+ * SPDX-FileCopyrightText: René Widera
+ * SPDX-License-Identifier: MPL-2.0
+ */
+
+#include <alpakaTest/oneapiSortChecks.hpp>
+#include <concepts>
+#include <cstddef>
+#include <iostream>
+#include <tuple>
+#include <type_traits>
+#include <vector>
+
+#if !defined(ALPAKA_LANG_ONEAPI) || !ALPAKA_LANG_ONEAPI
+#    error "exec_oneapi_gpu.cpp must be compiled by the Intel DPC++ compiler with -fsycl."
+#endif
+#if !defined(ALPAKAV_SORT_ONEDPL) || !ALPAKAV_SORT_ONEDPL
+#    error "exec_oneapi_gpu.cpp must only be compiled when alpakaV_SORT_ONEDPL is enabled."
+#endif
+static_assert(ALPAKAV_HAS_SORT_ONEDPL == 1, "oneDPL headers must be available.");
+
+#include <sycl/sycl.hpp>
+
+using namespace alpakaVendor::test::sort;
+
+TEST_CASE("sort explicit oneApi on Intel GPU selects the oneDPL device backend", "[unit][sort][sort-oneapi-gpu]")
+{
+    using namespace alpaka::sort::internal;
+    static_assert(!BackendTraits<OneDplBackendTag>::supportsCustomIterators);
+    static_assert(!BackendTraits<OneDplBackendTag>::supportsZipIterators);
+    static_assert(BackendTraits<OneDplBackendTag>::supportsDeviceAccessibleZip);
+    static_assert(BackendTraits<OneDplBackendTag>::supportsArgsortPermutationIterator);
+    static_assert(BackendTraits<OneDplBackendTag>::supportsStableSort);
+    static_assert(BackendTraits<OneDplBackendTag>::fp64Support == Fp64Support::deviceQuery);
+
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::intelGpu);
+    if(!selector.isAvailable())
+        SKIP("No OneApi Intel GPU device available");
+    auto device = selector.makeDevice(0);
+    using DeviceKind = std::remove_cvref_t<decltype(alpaka::getDeviceKind(device))>;
+    static_assert(
+        std::same_as<DeviceKind, alpaka::deviceKind::IntelGpu>,
+        "OneApi GPU test must select an Intel GPU device.");
+
+    auto nativeHandle = device.getNativeHandle();
+    auto const& syclDevice = std::get<0>(nativeHandle);
+    bool const fp64Supported = syclDevice.has(sycl::aspect::fp64);
+    auto const deviceName = syclDevice.get_info<sycl::info::device::name>();
+    std::cout << "sort_oneapi_gpu: device=" << deviceName << " is_gpu=" << syclDevice.is_gpu()
+              << " fp64=" << fp64Supported << '\n';
+    CHECK(syclDevice.is_gpu());
+
+    runOneApiCoreChecks(device, "IntelGpu");
+}
+
+TEST_CASE("sort oneDpl intel gpu double is fp64 device gated", "[unit][sort][sort-oneapi-gpu]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::intelGpu);
+    if(!selector.isAvailable())
+        SKIP("No OneApi Intel GPU device available");
+    auto device = selector.makeDevice(0);
+    auto nativeHandle = device.getNativeHandle();
+    auto const& syclDevice = std::get<0>(nativeHandle);
+    if(!syclDevice.has(sycl::aspect::fp64))
+        SKIP("OneApi Intel GPU device reports no fp64 aspect; double tests are skipped with record");
+
+    using Vec1 = alpaka::Vec<std::size_t, 1u>;
+    auto hostDevice = alpaka::onHost::makeHostDevice();
+    auto queue = device.makeQueue();
+    auto buffer = alpaka::onHost::alloc<double>(device, Vec1{257u});
+    std::vector<double> values(257u);
+    for(std::size_t i = 0u; i < values.size(); ++i)
+        values[i] = static_cast<double>((i * 131u) % 257u) - 100.5;
+    uploadToDevice(queue, hostDevice, buffer, values);
+    alpaka::sort::onHost::sort(queue, alpaka::exec::oneApi, alpaka::makeView(buffer));
+    auto sorted = downloadFromDevice<double>(queue, hostDevice, buffer, values.size());
+    CHECK(sorted == sortedCopy(values, std::less<double>{}));
+}
