@@ -153,13 +153,14 @@ TEST_CASE("sort omitted executor follows alpaka default executor", "[unit][sort]
     auto device = alpaka::onHost::makeHostDevice();
     auto queue = device.makeQueue();
     using DefaultExec = std::decay_t<decltype(alpaka::onHost::defaultExecutor(queue.getDevice()))>;
+    using Vec1 = alpaka::Vec<std::size_t, 1u>;
+    using Vec2 = alpaka::Vec<std::size_t, 2u>;
 
-    if constexpr(std::same_as<DefaultExec, alpaka::exec::CpuSerial>)
+    [[maybe_unused]] auto runBuiltDefaults = [&]()
     {
-        // Serial-only alpaka configuration: omitted executor and anyExecutor both resolve to cpuSerial.
         {
             std::vector<int> values{5, 2, 4, 1, 3};
-            auto view = alpaka::makeView(device, values.data(), alpaka::Vec<std::size_t, 1u>{values.size()});
+            auto view = alpaka::makeView(device, values.data(), Vec1{values.size()});
             alpaka::sort::onHost::sort(queue, view);
             alpaka::onHost::wait(queue);
             CHECK((values == std::vector<int>{1, 2, 3, 4, 5}));
@@ -172,8 +173,8 @@ TEST_CASE("sort omitted executor follows alpaka default executor", "[unit][sort]
         {
             std::vector<int> keys{2, 1, 2, 1};
             std::vector<int> values{0, 1, 2, 3};
-            auto keyView = alpaka::makeView(device, keys.data(), alpaka::Vec<std::size_t, 1u>{4u});
-            auto valueView = alpaka::makeView(device, values.data(), alpaka::Vec<std::size_t, 1u>{4u});
+            auto keyView = alpaka::makeView(device, keys.data(), Vec1{4u});
+            auto valueView = alpaka::makeView(device, values.data(), Vec1{4u});
             alpaka::sort::onHost::stableSortByKey(queue, keyView, valueView);
             alpaka::onHost::wait(queue);
             CHECK((keys == std::vector<int>{1, 1, 2, 2}));
@@ -189,8 +190,8 @@ TEST_CASE("sort omitted executor follows alpaka default executor", "[unit][sort]
         {
             std::vector<int> keys{40, 10, 30, 10};
             std::vector<std::uint32_t> indices(4u, 0u);
-            auto keyView = alpaka::makeView(device, keys.data(), alpaka::Vec<std::size_t, 1u>{4u});
-            auto indexView = alpaka::makeView(device, indices.data(), alpaka::Vec<std::size_t, 1u>{4u});
+            auto keyView = alpaka::makeView(device, keys.data(), Vec1{4u});
+            auto indexView = alpaka::makeView(device, indices.data(), Vec1{4u});
             alpaka::sort::onHost::stableArgsort(queue, keyView, indexView);
             alpaka::onHost::wait(queue);
             CHECK((indices == std::vector<std::uint32_t>{1u, 3u, 2u, 0u}));
@@ -203,19 +204,20 @@ TEST_CASE("sort omitted executor follows alpaka default executor", "[unit][sort]
         }
         {
             std::vector<int> values{9, 2, 7, 4, 8, 3};
-            auto view = alpaka::makeView(device, values.data(), alpaka::Vec<std::size_t, 2u>{2u, 3u});
+            auto view = alpaka::makeView(device, values.data(), Vec2{2u, 3u});
             alpaka::sort::onHost::sortAlong(queue, view, alpaka::sort::Axis<1>{});
             alpaka::onHost::wait(queue);
             CHECK((values == std::vector<int>{2, 7, 9, 3, 4, 8}));
         }
-    }
-    else
+    };
+
+    [[maybe_unused]] auto checkMissingDefault = [&](char const* optionName)
     {
-        // OMP/TBB executors are enabled in alpaka but their sorting backend is not built in this configuration; the
-        // default resolution must not silently fall back to serial and must throw the actionable diagnostic.
+        // The alpaka default executor is enabled but its sorting backend was not built: default resolution
+        // must not silently fall back to serial and must throw the actionable diagnostic.
         std::vector<int> values{3, 1, 2};
-        auto before = values;
-        auto view = alpaka::makeView(device, values.data(), alpaka::Vec<std::size_t, 1u>{values.size()});
+        auto const before = values;
+        auto view = alpaka::makeView(device, values.data(), Vec1{values.size()});
 
         Recorder recorder;
         Recorder::active() = &recorder;
@@ -223,7 +225,6 @@ TEST_CASE("sort omitted executor follows alpaka default executor", "[unit][sort]
 
         REQUIRE_THROWS_AS(alpaka::sort::onHost::sort(queue, view), std::invalid_argument);
         REQUIRE_THROWS_AS(alpaka::sort::onHost::sort(queue, alpaka::exec::anyExecutor, view), std::invalid_argument);
-        bool const expectOmp = std::same_as<DefaultExec, alpaka::exec::CpuOmpBlocks>;
         try
         {
             alpaka::sort::onHost::sort(queue, view);
@@ -231,14 +232,31 @@ TEST_CASE("sort omitted executor follows alpaka default executor", "[unit][sort]
         }
         catch(std::invalid_argument const& error)
         {
-            std::string const message{error.what()};
-            if(expectOmp)
-                CHECK_THAT(message, Catch::Matchers::ContainsSubstring("alpakaV_SORT_THRUST_OMP"));
-            else
-                CHECK_THAT(message, Catch::Matchers::ContainsSubstring("alpakaV_SORT_THRUST_TBB"));
+            CHECK_THAT(std::string{error.what()}, Catch::Matchers::ContainsSubstring(optionName));
         }
         CHECK(values == before);
         CHECK(recorder.records.empty());
         Recorder::active() = nullptr;
+    };
+
+    if constexpr(std::same_as<DefaultExec, alpaka::exec::CpuSerial>)
+    {
+        runBuiltDefaults();
+    }
+    else if constexpr(std::same_as<DefaultExec, alpaka::exec::CpuOmpBlocks>)
+    {
+#if ALPAKAV_HAS_SORT_THRUST_OMP
+        runBuiltDefaults();
+#else
+        checkMissingDefault("alpakaV_SORT_THRUST_OMP");
+#endif
+    }
+    else if constexpr(std::same_as<DefaultExec, alpaka::exec::CpuTbbBlocks>)
+    {
+#if ALPAKAV_HAS_SORT_THRUST_TBB
+        runBuiltDefaults();
+#else
+        checkMissingDefault("alpakaV_SORT_THRUST_TBB");
+#endif
     }
 }

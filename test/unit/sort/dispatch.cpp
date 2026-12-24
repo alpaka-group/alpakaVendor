@@ -243,64 +243,71 @@ TEST_CASE("sort dispatch missing host executor dependencies throw synchronously"
 {
     auto device = alpaka::onHost::makeHostDevice();
     auto queue = device.makeQueue();
-    std::vector<int> values{3, 1, 2};
-    auto original = values;
-    auto view = alpaka::makeView(device, values.data(), alpaka::Vec<std::size_t, 1u>{values.size()});
+    using Vec1 = alpaka::Vec<std::size_t, 1u>;
 
     Recorder recorder;
     Recorder::active() = &recorder;
     alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
     alpaka::sort::internal::testing::resetWorkspaceStats();
 
-    // CpuOmpBlocks/CpuTbbBlocks backends are not implemented by the serial node; they must resolve to the
-    // missing-dependency stub and throw on the caller thread before enqueue.
-    try
+    [[maybe_unused]] auto checkMissingBackend = [&](auto exec, char const* optionName)
     {
-        alpaka::sort::onHost::sort(queue, alpaka::exec::cpuOmpBlocks, view);
-        FAIL("expected CpuOmpBlocks sorting backend to be unavailable");
-    }
-    catch(std::invalid_argument const& error)
-    {
-        CHECK_THAT(std::string{error.what()}, Catch::Matchers::ContainsSubstring("alpakaV_SORT_THRUST_OMP"));
-    }
-    try
-    {
-        alpaka::sort::onHost::sort(queue, alpaka::exec::cpuTbbBlocks, view);
-        FAIL("expected CpuTbbBlocks sorting backend to be unavailable");
-    }
-    catch(std::invalid_argument const& error)
-    {
-        CHECK_THAT(std::string{error.what()}, Catch::Matchers::ContainsSubstring("alpakaV_SORT_THRUST_TBB"));
-    }
-    CHECK(values == original);
-    CHECK(recorder.records.empty());
-    CHECK(alpaka::sort::internal::testing::workspaceStats().allocations.load() == 0u);
+        std::size_t const recordsBefore = recorder.records.size();
+        std::vector<int> values{3, 1, 2};
+        auto const original = values;
+        auto view = alpaka::makeView(device, values.data(), Vec1{values.size()});
 
-    // sortByKey and argsort stubs behave the same way.
-    {
+        try
+        {
+            alpaka::sort::onHost::sort(queue, exec, view);
+            FAIL("expected sorting backend to be unavailable");
+        }
+        catch(std::invalid_argument const& error)
+        {
+            CHECK_THAT(std::string{error.what()}, Catch::Matchers::ContainsSubstring(optionName));
+        }
+
         std::vector<int> keys{2, 1};
         std::vector<int> vals{0, 1};
-        auto keyView = alpaka::makeView(device, keys.data(), alpaka::Vec<std::size_t, 1u>{2u});
-        auto valView = alpaka::makeView(device, vals.data(), alpaka::Vec<std::size_t, 1u>{2u});
-        CHECK_THROWS_AS(
-            alpaka::sort::onHost::sortByKey(queue, alpaka::exec::cpuOmpBlocks, keyView, valView),
-            std::invalid_argument);
-        CHECK_THROWS_AS(
-            alpaka::sort::onHost::sortByKey(queue, alpaka::exec::cpuTbbBlocks, keyView, valView),
-            std::invalid_argument);
-    }
-    {
-        std::vector<int> keys{2, 1};
-        std::vector<std::uint32_t> idx(2u, 0u);
-        auto keyView = alpaka::makeView(device, keys.data(), alpaka::Vec<std::size_t, 1u>{2u});
-        auto idxView = alpaka::makeView(device, idx.data(), alpaka::Vec<std::size_t, 1u>{2u});
-        CHECK_THROWS_AS(
-            alpaka::sort::onHost::argsort(queue, alpaka::exec::cpuOmpBlocks, keyView, idxView),
-            std::invalid_argument);
-        CHECK_THROWS_AS(
-            alpaka::sort::onHost::argsort(queue, alpaka::exec::cpuTbbBlocks, keyView, idxView),
-            std::invalid_argument);
-    }
+        auto keyView = alpaka::makeView(device, keys.data(), Vec1{2u});
+        auto valView = alpaka::makeView(device, vals.data(), Vec1{2u});
+        try
+        {
+            alpaka::sort::onHost::sortByKey(queue, exec, keyView, valView);
+            FAIL("expected sortByKey backend to be unavailable");
+        }
+        catch(std::invalid_argument const& error)
+        {
+            CHECK_THAT(std::string{error.what()}, Catch::Matchers::ContainsSubstring(optionName));
+        }
+
+        std::vector<int> argKeys{2, 1};
+        std::vector<std::uint32_t> indices(2u, 0u);
+        auto argKeyView = alpaka::makeView(device, argKeys.data(), Vec1{2u});
+        auto indexView = alpaka::makeView(device, indices.data(), Vec1{2u});
+        try
+        {
+            alpaka::sort::onHost::argsort(queue, exec, argKeyView, indexView);
+            FAIL("expected argsort backend to be unavailable");
+        }
+        catch(std::invalid_argument const& error)
+        {
+            CHECK_THAT(std::string{error.what()}, Catch::Matchers::ContainsSubstring(optionName));
+        }
+
+        CHECK(values == original);
+        CHECK(recorder.records.size() == recordsBefore);
+        CHECK(alpaka::sort::internal::testing::workspaceStats().allocations.load() == 0u);
+        CHECK((indices == std::vector<std::uint32_t>{0u, 0u}));
+    };
+
+#if !ALPAKAV_HAS_SORT_THRUST_OMP
+    checkMissingBackend(alpaka::exec::cpuOmpBlocks, "alpakaV_SORT_THRUST_OMP");
+#endif
+#if !ALPAKAV_HAS_SORT_THRUST_TBB
+    checkMissingBackend(alpaka::exec::cpuTbbBlocks, "alpakaV_SORT_THRUST_TBB");
+#endif
+
     Recorder::active() = nullptr;
 }
 
@@ -309,15 +316,37 @@ TEST_CASE("sort dispatch default and anyExecutor resolution", "[unit][sort][sort
     auto device = alpaka::onHost::makeHostDevice();
     auto queue = device.makeQueue();
     using DefaultExec = std::decay_t<decltype(alpaka::onHost::defaultExecutor(queue.getDevice()))>;
+    using Vec1 = alpaka::Vec<std::size_t, 1u>;
 
     Recorder recorder;
     Recorder::active() = &recorder;
     alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
 
-    std::vector<int> values{4, 2, 3, 1};
-    auto view = alpaka::makeView(device, values.data(), alpaka::Vec<std::size_t, 1u>{values.size()});
+    [[maybe_unused]] auto checkDefaultResolution = [&](auto backendInfoTag)
+    {
+        using Info = alpaka::sort::internal::ThrustBackendInfo<std::decay_t<decltype(backendInfoTag)>>;
+        std::vector<int> values{4, 2, 3, 1};
+        auto view = alpaka::makeView(device, values.data(), Vec1{values.size()});
+        alpaka::sort::onHost::sort(queue, view);
+        alpaka::onHost::wait(queue);
+        REQUIRE(recorder.records.size() == 1u);
+        CHECK(recorder.records[0].executor == Info::executorName);
+        CHECK(recorder.records[0].backend == Info::backend);
+        CHECK((values == std::vector<int>{1, 2, 3, 4}));
+
+        values = {4, 2, 3, 1};
+        alpaka::sort::onHost::sort(queue, alpaka::exec::anyExecutor, view);
+        alpaka::onHost::wait(queue);
+        REQUIRE(recorder.records.size() == 2u);
+        CHECK(recorder.records[1].executor == Info::executorName);
+        CHECK(recorder.records[1].backend == Info::backend);
+        CHECK((values == std::vector<int>{1, 2, 3, 4}));
+    };
+
     if constexpr(std::same_as<DefaultExec, alpaka::exec::CpuSerial>)
     {
+        std::vector<int> values{4, 2, 3, 1};
+        auto view = alpaka::makeView(device, values.data(), Vec1{values.size()});
         alpaka::sort::onHost::sort(queue, view);
         alpaka::onHost::wait(queue);
         REQUIRE(recorder.records.size() == 1u);
@@ -329,11 +358,33 @@ TEST_CASE("sort dispatch default and anyExecutor resolution", "[unit][sort][sort
         CHECK(recorder.records[1].executor == "CpuSerial");
         CHECK((values == std::vector<int>{1, 2, 3, 4}));
     }
-    else
+    else if constexpr(std::same_as<DefaultExec, alpaka::exec::CpuOmpBlocks>)
     {
+#if ALPAKAV_HAS_SORT_THRUST_OMP
+        checkDefaultResolution(alpaka::sort::internal::ThrustOmpBackendTag{});
+#else
+        std::vector<int> values{4, 2, 3, 1};
+        auto const before = values;
+        auto view = alpaka::makeView(device, values.data(), Vec1{values.size()});
         CHECK_THROWS_AS(alpaka::sort::onHost::sort(queue, view), std::invalid_argument);
         CHECK_THROWS_AS(alpaka::sort::onHost::sort(queue, alpaka::exec::anyExecutor, view), std::invalid_argument);
+        CHECK(values == before);
         CHECK(recorder.records.empty());
+#endif
+    }
+    else if constexpr(std::same_as<DefaultExec, alpaka::exec::CpuTbbBlocks>)
+    {
+#if ALPAKAV_HAS_SORT_THRUST_TBB
+        checkDefaultResolution(alpaka::sort::internal::ThrustTbbBackendTag{});
+#else
+        std::vector<int> values{4, 2, 3, 1};
+        auto const before = values;
+        auto view = alpaka::makeView(device, values.data(), Vec1{values.size()});
+        CHECK_THROWS_AS(alpaka::sort::onHost::sort(queue, view), std::invalid_argument);
+        CHECK_THROWS_AS(alpaka::sort::onHost::sort(queue, alpaka::exec::anyExecutor, view), std::invalid_argument);
+        CHECK(values == before);
+        CHECK(recorder.records.empty());
+#endif
     }
     Recorder::active() = nullptr;
 }
@@ -355,3 +406,263 @@ TEST_CASE("sort serial backend traits declaration", "[unit][sort][sort-serial][s
         == "alpaka::sort: sortAll: forced adapter path is not supported by backend 'testBackend' in this build; "
            "use automatic path selection or forcePacking.");
 }
+
+#if ALPAKAV_HAS_SORT_THRUST_OMP
+TEST_CASE("sort dispatch cpuOmpBlocks selects Thrust OMP and layout paths", "[unit][sort][sort-omp][sort-layout]")
+{
+    auto device = alpaka::onHost::makeHostDevice();
+    auto queue = device.makeQueue();
+    using Vec2 = alpaka::Vec<std::size_t, 2u>;
+    using Vec3 = alpaka::Vec<std::size_t, 3u>;
+    constexpr int Sentinel = static_cast<int>(0xA5A5'A5A5u);
+
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+    auto checkBackend = [&](alpaka::sort::internal::testing::Path path)
+    {
+        REQUIRE(!recorder.records.empty());
+        CHECK(recorder.records.back().backend == alpaka::sort::internal::testing::Backend::thrustOmp);
+        CHECK(recorder.records.back().executor == "CpuOmpBlocks");
+        CHECK(recorder.records.back().api == "Host");
+        CHECK(recorder.records.back().path == path);
+    };
+
+    // Contiguous ND sortAll selects the raw pointer path.
+    {
+        std::vector<int> storage(2u * 3u * 4u, 0);
+        auto view = alpaka::makeView(device, storage.data(), Vec3{2u, 3u, 4u});
+        alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuOmpBlocks, view);
+        alpaka::onHost::wait(queue);
+        checkBackend(alpaka::sort::internal::testing::Path::contiguousPointer);
+        CHECK(recorder.records.back().family == alpaka::sort::internal::testing::Family::sort);
+        CHECK(recorder.records.back().keysContiguous);
+    }
+
+    // Padded whole view uses the adapter path.
+    {
+        std::vector<int> storage(3u * 5u, Sentinel);
+        auto view = alpaka::makeView(device, storage.data(), Vec2{3u, 4u}, Vec2{5u * sizeof(int), sizeof(int)});
+        alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuOmpBlocks, view, alpaka::sort::Greater{});
+        alpaka::onHost::wait(queue);
+        checkBackend(alpaka::sort::internal::testing::Path::adapter);
+        CHECK(!recorder.records.back().keysContiguous);
+    }
+
+    // Padded matrix rows are contiguous slices; columns use the strided adapter.
+    {
+        std::vector<int> storage(3u * 5u, Sentinel);
+        auto view = alpaka::makeView(device, storage.data(), Vec2{3u, 4u}, Vec2{5u * sizeof(int), sizeof(int)});
+        alpaka::sort::onHost::sortAlong(queue, alpaka::exec::cpuOmpBlocks, view, alpaka::sort::Axis<1>{});
+        alpaka::onHost::wait(queue);
+        checkBackend(alpaka::sort::internal::testing::Path::sliceLoopContiguous);
+        CHECK(recorder.records.back().along);
+        CHECK(recorder.records.back().axis == 1u);
+
+        alpaka::sort::onHost::sortAlong(queue, alpaka::exec::cpuOmpBlocks, view, alpaka::sort::Axis<0>{});
+        alpaka::onHost::wait(queue);
+        checkBackend(alpaka::sort::internal::testing::Path::sliceLoopAdapter);
+        CHECK(recorder.records.back().axis == 0u);
+    }
+
+    // Keys and values with differing layouts preserve pairing.
+    {
+        std::vector<int> keyStorage(3u * 5u, Sentinel);
+        std::vector<int> valueStorage(12u, 0);
+        auto keyView = alpaka::makeView(device, keyStorage.data(), Vec2{3u, 4u}, Vec2{5u * sizeof(int), sizeof(int)});
+        auto valueView = alpaka::makeView(device, valueStorage.data(), Vec2{3u, 4u});
+        auto keys = makeData<int>(Distribution::DuplicateHeavy, 12u, 333u);
+        std::vector<int> values(12u);
+        for(std::size_t i = 0u; i < 12u; ++i)
+            values[i] = static_cast<int>(i);
+        writeLogical(keyView, keys);
+        writeLogical(valueView, values);
+        alpaka::sort::onHost::stableSortByKeyAll(queue, alpaka::exec::cpuOmpBlocks, keyView, valueView);
+        alpaka::onHost::wait(queue);
+        checkBackend(alpaka::sort::internal::testing::Path::adapter);
+        CHECK(recorder.records.back().family == alpaka::sort::internal::testing::Family::stableSortByKey);
+        CHECK(!recorder.records.back().keysContiguous);
+        CHECK(recorder.records.back().valuesContiguous);
+        auto keysNow = readLogical(keyView);
+        auto valuesNow = readLogical(valueView);
+        auto order = stableOrderOfKeys(keys, std::less<int>{});
+        for(std::size_t i = 0u; i < 12u; ++i)
+        {
+            CHECK(keysNow[i] == keys[order[i]]);
+            CHECK(valuesNow[i] == static_cast<int>(order[i]));
+        }
+    }
+
+    // Argsort direct, indirect and forced packed paths.
+    {
+        auto keysOriginal = makeData<int>(Distribution::DuplicateHeavy, 12u, 341u);
+        {
+            auto keys = keysOriginal;
+            std::vector<std::uint32_t> indices(12u, 0u);
+            auto keyView = alpaka::makeView(device, keys.data(), Vec2{3u, 4u});
+            auto indexView = alpaka::makeView(device, indices.data(), Vec2{3u, 4u});
+            alpaka::sort::onHost::argsortAll(queue, alpaka::exec::cpuOmpBlocks, keyView, indexView);
+            alpaka::onHost::wait(queue);
+            checkBackend(alpaka::sort::internal::testing::Path::argsortDirect);
+            CHECK(recorder.records.back().family == alpaka::sort::internal::testing::Family::argsort);
+        }
+        {
+            std::vector<int> keyStorage(3u * 5u, Sentinel);
+            std::vector<std::uint32_t> indices(12u, 0u);
+            auto keyView
+                = alpaka::makeView(device, keyStorage.data(), Vec2{3u, 4u}, Vec2{5u * sizeof(int), sizeof(int)});
+            auto indexView = alpaka::makeView(device, indices.data(), Vec2{3u, 4u});
+            writeLogical(keyView, keysOriginal);
+            alpaka::sort::onHost::argsortAll(queue, alpaka::exec::cpuOmpBlocks, keyView, indexView);
+            alpaka::onHost::wait(queue);
+            checkBackend(alpaka::sort::internal::testing::Path::argsortIndirect);
+        }
+        {
+            auto keys = keysOriginal;
+            std::vector<std::uint32_t> indices(12u, 0u);
+            auto keyView = alpaka::makeView(device, keys.data(), Vec2{3u, 4u});
+            auto indexView = alpaka::makeView(device, indices.data(), Vec2{3u, 4u});
+            alpaka::sort::internal::testing::ScopedPathOverride force{
+                alpaka::sort::internal::testing::PathOverride::forcePacking};
+            alpaka::sort::onHost::stableArgsortAll(queue, alpaka::exec::cpuOmpBlocks, keyView, indexView);
+            alpaka::onHost::wait(queue);
+            checkBackend(alpaka::sort::internal::testing::Path::argsortPacked);
+            CHECK(recorder.records.back().family == alpaka::sort::internal::testing::Family::stableArgsort);
+            auto order = stableOrderOfKeys(keysOriginal, std::less<int>{});
+            for(std::size_t i = 0u; i < 12u; ++i)
+                CHECK(static_cast<std::size_t>(indices[i]) == order[i]);
+        }
+    }
+
+    // Forced packing and forced adapter are reported and produce the same semantics.
+    {
+        auto keysOriginal = makeData<int>(Distribution::DuplicateHeavy, 12u, 347u);
+        auto expected = sortedCopy(keysOriginal, std::less<int>{});
+        {
+            auto keys = keysOriginal;
+            auto view = alpaka::makeView(device, keys.data(), Vec2{3u, 4u});
+            alpaka::sort::internal::testing::ScopedPathOverride force{
+                alpaka::sort::internal::testing::PathOverride::forcePacking};
+            alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuOmpBlocks, view);
+            alpaka::onHost::wait(queue);
+            checkBackend(alpaka::sort::internal::testing::Path::packed);
+            CHECK(keys == expected);
+        }
+        {
+            std::vector<int> keyStorage(3u * 5u, Sentinel);
+            auto view = alpaka::makeView(device, keyStorage.data(), Vec2{3u, 4u}, Vec2{5u * sizeof(int), sizeof(int)});
+            writeLogical(view, keysOriginal);
+            alpaka::sort::internal::testing::ScopedPathOverride force{
+                alpaka::sort::internal::testing::PathOverride::forceAdapter};
+            alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuOmpBlocks, view);
+            alpaka::onHost::wait(queue);
+            checkBackend(alpaka::sort::internal::testing::Path::adapter);
+            CHECK(readLogical(view) == expected);
+        }
+    }
+    Recorder::active() = nullptr;
+}
+#endif
+
+#if ALPAKAV_HAS_SORT_THRUST_TBB
+TEST_CASE("sort dispatch cpuTbbBlocks selects Thrust TBB and layout paths", "[unit][sort][sort-layout]")
+{
+    auto device = alpaka::onHost::makeHostDevice();
+    auto queue = device.makeQueue();
+    using Vec2 = alpaka::Vec<std::size_t, 2u>;
+    using Vec3 = alpaka::Vec<std::size_t, 3u>;
+    constexpr int Sentinel = static_cast<int>(0xA5A5'A5A5u);
+
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+    auto checkBackend = [&](alpaka::sort::internal::testing::Path path)
+    {
+        REQUIRE(!recorder.records.empty());
+        CHECK(recorder.records.back().backend == alpaka::sort::internal::testing::Backend::thrustTbb);
+        CHECK(recorder.records.back().executor == "CpuTbbBlocks");
+        CHECK(recorder.records.back().api == "Host");
+        CHECK(recorder.records.back().path == path);
+    };
+
+    {
+        std::vector<int> storage(2u * 3u * 4u, 0);
+        auto view = alpaka::makeView(device, storage.data(), Vec3{2u, 3u, 4u});
+        alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuTbbBlocks, view);
+        alpaka::onHost::wait(queue);
+        checkBackend(alpaka::sort::internal::testing::Path::contiguousPointer);
+    }
+    {
+        std::vector<int> storage(3u * 5u, Sentinel);
+        auto view = alpaka::makeView(device, storage.data(), Vec2{3u, 4u}, Vec2{5u * sizeof(int), sizeof(int)});
+        alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuTbbBlocks, view);
+        alpaka::onHost::wait(queue);
+        checkBackend(alpaka::sort::internal::testing::Path::adapter);
+
+        alpaka::sort::onHost::sortAlong(queue, alpaka::exec::cpuTbbBlocks, view, alpaka::sort::Axis<1>{});
+        alpaka::onHost::wait(queue);
+        checkBackend(alpaka::sort::internal::testing::Path::sliceLoopContiguous);
+
+        alpaka::sort::onHost::sortAlong(queue, alpaka::exec::cpuTbbBlocks, view, alpaka::sort::Axis<0>{});
+        alpaka::onHost::wait(queue);
+        checkBackend(alpaka::sort::internal::testing::Path::sliceLoopAdapter);
+    }
+    {
+        auto keysOriginal = makeData<int>(Distribution::DuplicateHeavy, 12u, 353u);
+        std::vector<int> keyStorage(3u * 5u, Sentinel);
+        std::vector<int> valueStorage(12u, 0);
+        auto keyView = alpaka::makeView(device, keyStorage.data(), Vec2{3u, 4u}, Vec2{5u * sizeof(int), sizeof(int)});
+        auto valueView = alpaka::makeView(device, valueStorage.data(), Vec2{3u, 4u});
+        std::vector<int> values(12u);
+        for(std::size_t i = 0u; i < 12u; ++i)
+            values[i] = static_cast<int>(i);
+        writeLogical(keyView, keysOriginal);
+        writeLogical(valueView, values);
+        alpaka::sort::onHost::stableSortByKeyAll(queue, alpaka::exec::cpuTbbBlocks, keyView, valueView);
+        alpaka::onHost::wait(queue);
+        checkBackend(alpaka::sort::internal::testing::Path::adapter);
+        auto order = stableOrderOfKeys(keysOriginal, std::less<int>{});
+        auto valuesNow = readLogical(valueView);
+        for(std::size_t i = 0u; i < 12u; ++i)
+            CHECK(valuesNow[i] == static_cast<int>(order[i]));
+    }
+    {
+        auto keysOriginal = makeData<int>(Distribution::DuplicateHeavy, 12u, 359u);
+        {
+            auto keys = keysOriginal;
+            std::vector<std::uint32_t> indices(12u, 0u);
+            auto keyView = alpaka::makeView(device, keys.data(), Vec2{3u, 4u});
+            auto indexView = alpaka::makeView(device, indices.data(), Vec2{3u, 4u});
+            alpaka::sort::onHost::argsortAll(queue, alpaka::exec::cpuTbbBlocks, keyView, indexView);
+            alpaka::onHost::wait(queue);
+            checkBackend(alpaka::sort::internal::testing::Path::argsortDirect);
+        }
+        {
+            std::vector<int> keyStorage(3u * 5u, Sentinel);
+            std::vector<std::uint32_t> indices(12u, 0u);
+            auto keyView
+                = alpaka::makeView(device, keyStorage.data(), Vec2{3u, 4u}, Vec2{5u * sizeof(int), sizeof(int)});
+            auto indexView = alpaka::makeView(device, indices.data(), Vec2{3u, 4u});
+            writeLogical(keyView, keysOriginal);
+            alpaka::sort::onHost::stableArgsortAll(queue, alpaka::exec::cpuTbbBlocks, keyView, indexView);
+            alpaka::onHost::wait(queue);
+            checkBackend(alpaka::sort::internal::testing::Path::argsortIndirect);
+            auto order = stableOrderOfKeys(keysOriginal, std::less<int>{});
+            for(std::size_t i = 0u; i < 12u; ++i)
+                CHECK(static_cast<std::size_t>(indices[i]) == order[i]);
+        }
+        {
+            auto keys = keysOriginal;
+            std::vector<std::uint32_t> indices(12u, 0u);
+            auto keyView = alpaka::makeView(device, keys.data(), Vec2{3u, 4u});
+            auto indexView = alpaka::makeView(device, indices.data(), Vec2{3u, 4u});
+            alpaka::sort::internal::testing::ScopedPathOverride force{
+                alpaka::sort::internal::testing::PathOverride::forcePacking};
+            alpaka::sort::onHost::argsortAll(queue, alpaka::exec::cpuTbbBlocks, keyView, indexView);
+            alpaka::onHost::wait(queue);
+            checkBackend(alpaka::sort::internal::testing::Path::argsortPacked);
+        }
+    }
+    Recorder::active() = nullptr;
+}
+#endif
