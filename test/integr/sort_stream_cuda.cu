@@ -132,8 +132,8 @@ TEST_CASE("sort gpuCuda independent queues and repeated pack scatter", "[integr]
     alpaka::onHost::memcpy(queueB, deviceStorageB, hostStorageB);
 
     // Multiple outstanding sorts on two independent queues with disjoint buffers.
-    alpaka::onHost::sort(queueA, alpaka::exec::gpuCuda, viewA);
-    alpaka::onHost::sort(queueB, alpaka::exec::gpuCuda, viewB);
+    alpaka::sort::onHost::sortAll(queueA, alpaka::exec::gpuCuda, viewA);
+    alpaka::sort::onHost::sortAll(queueB, alpaka::exec::gpuCuda, viewB);
     alpaka::onHost::memcpy(queueA, hostStorageA, deviceStorageA);
     alpaka::onHost::memcpy(queueB, hostStorageB, deviceStorageB);
     alpaka::onHost::wait(queueA);
@@ -156,7 +156,7 @@ TEST_CASE("sort gpuCuda independent queues and repeated pack scatter", "[integr]
             refreshed[i] = static_cast<int>((refreshed.size() - i) * 3u + static_cast<std::size_t>(iteration));
         writeLogical(hostViewA, refreshed);
         alpaka::onHost::memcpy(queueA, deviceStorageA, hostStorageA);
-        alpaka::sort::onHost::sort(queueA, alpaka::exec::gpuCuda, viewA);
+        alpaka::sort::onHost::sortAll(queueA, alpaka::exec::gpuCuda, viewA);
         alpaka::onHost::memcpy(queueA, hostStorageA, deviceStorageA);
         alpaka::onHost::wait(queueA);
         std::sort(refreshed.begin(), refreshed.end());

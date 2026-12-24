@@ -110,8 +110,8 @@ TEST_CASE("sort gpuHip independent queues and repeated pack scatter", "[integr][
     alpaka::onHost::memcpy(queueA, deviceStorageA, hostStorageA);
     alpaka::onHost::memcpy(queueB, deviceStorageB, hostStorageB);
 
-    alpaka::sort::onHost::sort(queueA, alpaka::exec::gpuHip, viewA);
-    alpaka::sort::onHost::sort(queueB, alpaka::exec::gpuHip, viewB);
+    alpaka::sort::onHost::sortAll(queueA, alpaka::exec::gpuHip, viewA);
+    alpaka::sort::onHost::sortAll(queueB, alpaka::exec::gpuHip, viewB);
     alpaka::onHost::memcpy(queueA, hostStorageA, deviceStorageA);
     alpaka::onHost::memcpy(queueB, hostStorageB, deviceStorageB);
     alpaka::onHost::wait(queueA);

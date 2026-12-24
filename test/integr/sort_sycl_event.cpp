@@ -44,14 +44,14 @@ namespace
     };
 
     template<typename T_Device>
-    void runSyclEventChecks(T_Device const& device)
+    void runSyclEventChecks(T_Device& device)
     {
         using Vec1 = alpaka::Vec<std::size_t, 1u>;
         using Vec2 = alpaka::Vec<std::size_t, 2u>;
         auto nativeHandle = device.getNativeHandle();
         auto const& syclDevice = std::get<0>(nativeHandle);
         bool const fp64Supported = syclDevice.has(sycl::aspect::fp64);
-        auto const deviceName = syclDevice.get_info<sycl::info::device::name>();
+        auto const deviceName = syclDevice.template get_info<sycl::info::device::name>();
         std::cout << "sort_sycl_event: device=" << deviceName << " fp64=" << fp64Supported << '\n';
 
         auto hostDevice = alpaka::onHost::makeHostDevice();

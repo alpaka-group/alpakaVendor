@@ -269,7 +269,11 @@ namespace alpakaVendor::test::sort
         return slices;
     }
 
-    /** Queue-ordered host-to-device copy into a 1D SharedBuffer. */
+    /** Host-to-device copy into a 1D SharedBuffer, completed before returning.
+     *
+     * Callers often pass temporary vectors and the host staging pointer would otherwise dangle while an asynchronous
+     * queue (for example SYCL) is still copying. Waiting here keeps the staging storage alive for the copy.
+     */
     template<typename T_Queue, typename T_HostDevice, typename T_Buffer, typename T>
     void uploadToDevice(T_Queue& queue, T_HostDevice const& hostDevice, T_Buffer& buffer, std::vector<T> const& values)
     {
@@ -277,6 +281,7 @@ namespace alpakaVendor::test::sort
         auto hostView = alpaka::makeView(hostDevice, const_cast<T*>(values.data()), Vec1{values.size()});
         auto deviceView = alpaka::makeView(buffer);
         alpaka::onHost::memcpy(queue, deviceView, hostView);
+        alpaka::onHost::wait(queue);
     }
 
     /** Queue-ordered device-to-host copy from a 1D SharedBuffer; waits on the queue before returning. */

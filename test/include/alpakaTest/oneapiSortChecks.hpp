@@ -63,7 +63,7 @@ namespace alpakaVendor::test::sort
     }
 
     template<typename T_Device>
-    void runOneApiCoreChecks(T_Device const& device, char const* expectedDeviceKind)
+    void runOneApiCoreChecks(T_Device& device, char const* expectedDeviceKind)
     {
         using Vec1 = alpaka::Vec<std::size_t, 1u>;
         using Vec2 = alpaka::Vec<std::size_t, 2u>;
@@ -91,6 +91,15 @@ namespace alpakaVendor::test::sort
             CHECK(record.deviceKind == std::string_view{expectedDeviceKind});
             CHECK(record.family == family);
         };
+
+        // A host-backed view must be rejected before any oneDPL launch.
+        {
+            std::vector<int> hostValues{3, 1, 2};
+            auto hostView = alpaka::makeView(hostDevice, hostValues.data(), Vec1{hostValues.size()});
+            CHECK_THROWS_AS(alpaka::sort::onHost::sort(queue, alpaka::exec::oneApi, hostView), std::invalid_argument);
+            CHECK((hostValues == std::vector<int>{3, 1, 2}));
+            CHECK(recorder.records.empty());
+        }
 
         auto expectAdapterRejected = [&](auto&& call, char const* op)
         {
@@ -289,11 +298,12 @@ namespace alpakaVendor::test::sort
             auto valueBuffer = alpaka::onHost::alloc<std::uint32_t>(device, Vec1{ids.size()});
             uploadToDevice(queue, hostDevice, matrixBuffer, matrix);
             uploadToDevice(queue, hostDevice, valueBuffer, ids);
+            auto valueView = alpaka::makeView(device, valueBuffer.data(), Vec2{2u, 3u});
             alpaka::sort::onHost::stableSortByKeyAlong(
                 queue,
                 alpaka::exec::oneApi,
                 matrixView,
-                alpaka::makeView(device, valueBuffer.data(), Vec2{2u, 3u}),
+                valueView,
                 alpaka::sort::Axis<1>{});
             matrixNow = downloadFromDevice<int>(queue, hostDevice, matrixBuffer, matrix.size());
             auto idsNow = downloadFromDevice<std::uint32_t>(queue, hostDevice, valueBuffer, ids.size());
@@ -327,11 +337,9 @@ namespace alpakaVendor::test::sort
             auto indexBuffer = alpaka::onHost::alloc<std::uint32_t>(device, Vec1{1u});
             uploadToDevice(queue, hostDevice, keyBuffer, std::vector<int>{7});
             uploadToDevice(queue, hostDevice, indexBuffer, std::vector<std::uint32_t>{9u});
-            alpaka::sort::onHost::argsort(
-                queue,
-                alpaka::exec::oneApi,
-                alpaka::makeView(keyBuffer),
-                alpaka::makeView(indexBuffer));
+            auto keyView = alpaka::makeView(keyBuffer);
+            auto indexView = alpaka::makeView(indexBuffer);
+            alpaka::sort::onHost::argsort(queue, alpaka::exec::oneApi, keyView, indexView);
             auto indicesNow = downloadFromDevice<std::uint32_t>(queue, hostDevice, indexBuffer, 1u);
             checkRecord(Family::argsort);
             CHECK(lastRecord().path == Path::trivialIndexZero);
@@ -341,11 +349,13 @@ namespace alpakaVendor::test::sort
             auto indexBuffer2 = alpaka::onHost::alloc<std::uint32_t>(device, Vec1{2u});
             uploadToDevice(queue, hostDevice, keyBuffer2, std::vector<int>{5, 3});
             uploadToDevice(queue, hostDevice, indexBuffer2, std::vector<std::uint32_t>{8u, 8u});
+            auto keyView2 = alpaka::makeView(device, keyBuffer2.data(), Vec2{2u, 1u});
+            auto indexView2 = alpaka::makeView(device, indexBuffer2.data(), Vec2{2u, 1u});
             alpaka::sort::onHost::argsortAlong(
                 queue,
                 alpaka::exec::oneApi,
-                alpaka::makeView(device, keyBuffer2.data(), Vec2{2u, 1u}),
-                alpaka::makeView(device, indexBuffer2.data(), Vec2{2u, 1u}),
+                keyView2,
+                indexView2,
                 alpaka::sort::Axis<1>{});
             indicesNow = downloadFromDevice<std::uint32_t>(queue, hostDevice, indexBuffer2, 2u);
             checkRecord(Family::argsort);

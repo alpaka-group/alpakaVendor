@@ -208,11 +208,12 @@ namespace
             uploadToDevice(queue, hostDevice, buffer, matrix);
             uploadToDevice(queue, hostDevice, valueBuffer, ids);
             auto keyView = alpaka::makeView(device, buffer.data(), Vec2{2u, 3u});
+            auto valueView = alpaka::makeView(device, valueBuffer.data(), Vec2{2u, 3u});
             alpaka::sort::onHost::stableSortByKeyAlong(
                 queue,
                 alpaka::exec::gpuCuda,
                 keyView,
-                alpaka::makeView(device, valueBuffer.data(), Vec2{2u, 3u}),
+                valueView,
                 alpaka::sort::Axis<1>{});
             matrixNow = downloadFromDevice<int>(queue, hostDevice, buffer, matrix.size());
             auto idsNow = downloadFromDevice<std::uint32_t>(queue, hostDevice, valueBuffer, ids.size());
@@ -383,6 +384,24 @@ TEST_CASE("sort gpuCuda layouts padding paths sizes and double", "[unit][sort][s
         checkPaddingUntouched(hostKeyView, hostKeys.data(), storageSize * sizeof(int), keySnapshot);
         checkPaddingUntouched(hostIndexView, hostIndices.data(), storageSize * sizeof(std::uint32_t), indexSnapshot);
     }
+}
+
+TEST_CASE("sort gpuCuda rejects host view API mismatch", "[unit][sort][sort-cuda]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
+    if(!selector.isAvailable())
+        SKIP("No CUDA device available");
+    auto device = selector.makeDevice(0);
+    auto queue = device.makeQueue();
+    auto hostDevice = alpaka::onHost::makeHostDevice();
+    using Vec1 = alpaka::Vec<std::size_t, 1u>;
+
+    std::vector<int> values{3, 1, 2};
+    auto hostView = alpaka::makeView(hostDevice, values.data(), Vec1{values.size()});
+    CHECK_THROWS_AS(
+        alpaka::sort::onHost::sort(queue, alpaka::exec::gpuCuda, hostView),
+        std::invalid_argument);
+    CHECK((values == std::vector<int>{3, 1, 2}));
 }
 
 TEST_CASE("sort mixed gpuCuda and cpuOmpBlocks in one executable", "[unit][sort][sort-cuda][sort-omp]")

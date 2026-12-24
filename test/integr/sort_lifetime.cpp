@@ -166,7 +166,7 @@ TEST_CASE("sort comparator and index buffers survive submission", "[integr][sort
     {
         struct AbsoluteLess
         {
-            bool operator()(int a, int b) const
+            ALPAKA_FN_HOST_ACC bool operator()(int a, int b) const
             {
                 return a < b;
             }

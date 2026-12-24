@@ -72,7 +72,8 @@ TEST_CASE("sort oneDpl intel gpu double is fp64 device gated", "[unit][sort][sor
     for(std::size_t i = 0u; i < values.size(); ++i)
         values[i] = static_cast<double>((i * 131u) % 257u) - 100.5;
     uploadToDevice(queue, hostDevice, buffer, values);
-    alpaka::sort::onHost::sort(queue, alpaka::exec::oneApi, alpaka::makeView(buffer));
+    auto view = alpaka::makeView(buffer);
+    alpaka::sort::onHost::sort(queue, alpaka::exec::oneApi, view);
     auto sorted = downloadFromDevice<double>(queue, hostDevice, buffer, values.size());
     CHECK(sorted == sortedCopy(values, std::less<double>{}));
 }

@@ -17,6 +17,7 @@ using namespace alpakaVendor::test::sort;
 namespace
 {
     constexpr int Sentinel = static_cast<int>(0xA5A5'A5A5u);
+    constexpr std::uint64_t Sentinel64 = 0xA5A5'A5A5'A5A5'A5A5ull;
 
     template<typename T_Key, typename T_Value>
     void runPairSizeMatrix()
@@ -197,7 +198,7 @@ TEST_CASE("serial sortByKey differing pitches and padding guards", "[unit][sort]
     {
         std::size_t const valueRowPitch = 6u;
         std::vector<std::int32_t> keyStorage(count, 0);
-        std::vector<std::uint64_t> valueStorage(rows * valueRowPitch, Sentinel);
+        std::vector<std::uint64_t> valueStorage(rows * valueRowPitch, Sentinel64);
         auto keyView = alpaka::makeView(device, keyStorage.data(), Vec2{rows, cols});
         auto valueView = alpaka::makeView(
             device,
@@ -229,7 +230,7 @@ TEST_CASE("serial sortByKey differing pitches and padding guards", "[unit][sort]
         std::size_t const keyRowPitch = 7u;
         std::size_t const valueRowPitch = 5u;
         std::vector<std::int32_t> keyStorage(rows * keyRowPitch, Sentinel);
-        std::vector<std::uint64_t> valueStorage(rows * valueRowPitch, Sentinel);
+        std::vector<std::uint64_t> valueStorage(rows * valueRowPitch, Sentinel64);
         auto keyView = alpaka::makeView(
             device,
             keyStorage.data(),
@@ -287,7 +288,7 @@ TEST_CASE("serial sortByKey axis", "[unit][sort][sort-serial][sort-layout]")
     // Axis 1: rows are contiguous slices (padded matrices with different pitches).
     {
         std::vector<std::int32_t> keyStorage(rows * keyRowPitch, Sentinel);
-        std::vector<std::uint64_t> valueStorage(rows * valueRowPitch, Sentinel);
+        std::vector<std::uint64_t> valueStorage(rows * valueRowPitch, Sentinel64);
         auto keyView = alpaka::makeView(
             device,
             keyStorage.data(),
@@ -329,7 +330,7 @@ TEST_CASE("serial sortByKey axis", "[unit][sort][sort-serial][sort-layout]")
     // Axis 0: columns are strided slices.
     {
         std::vector<std::int32_t> keyStorage(rows * keyRowPitch, Sentinel);
-        std::vector<std::uint64_t> valueStorage(rows * valueRowPitch, Sentinel);
+        std::vector<std::uint64_t> valueStorage(rows * valueRowPitch, Sentinel64);
         auto keyView = alpaka::makeView(
             device,
             keyStorage.data(),

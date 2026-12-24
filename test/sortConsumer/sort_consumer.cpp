@@ -77,28 +77,46 @@ int main()
 
 #if defined(ALPAKAV_SORT_ONEDPL) && ALPAKAV_SORT_ONEDPL && defined(ALPAKA_LANG_ONEAPI) && ALPAKA_LANG_ONEAPI
     {
-        auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::cpu);
-        if(!selector.isAvailable())
+        // Accept whichever oneAPI device the environment selector exposes: prefer CPU (opencl:cpu/default), fall
+        // back to an Intel GPU when ONEAPI_DEVICE_SELECTOR=level_zero:gpu hides the CPU device.
+        auto cpuSelector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::cpu);
+        auto gpuSelector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::intelGpu);
+        auto runOneApi = [&](auto& oneApiDevice, char const* kindName) -> bool
         {
-            std::cerr << "sort_consumer: no OneApi CPU device available\n";
+            auto oneApiQueue = oneApiDevice.makeQueue();
+            std::vector<int> source{9, 2, 7, 4, 8, 3};
+            auto hostView = alpaka::makeView(device, source.data(), Vec1{source.size()});
+            auto deviceBuffer = alpaka::onHost::alloc<int>(oneApiDevice, Vec1{source.size()});
+            auto deviceView = alpaka::makeView(deviceBuffer);
+            alpaka::onHost::memcpy(oneApiQueue, deviceView, hostView);
+            alpaka::sort::onHost::sort(oneApiQueue, alpaka::exec::oneApi, deviceView);
+            alpaka::onHost::memcpy(oneApiQueue, hostView, deviceView);
+            alpaka::onHost::wait(oneApiQueue);
+            if(!std::is_sorted(source.begin(), source.end()))
+            {
+                std::cerr << "sort_consumer: OneApi " << kindName << " sort failed\n";
+                return false;
+            }
+            std::cout << "sort_consumer: oneapi-" << kindName << "=ok\n";
+            return true;
+        };
+        if(cpuSelector.isAvailable())
+        {
+            auto oneApiDevice = cpuSelector.makeDevice(0);
+            if(!runOneApi(oneApiDevice, "cpu"))
+                return 1;
+        }
+        else if(gpuSelector.isAvailable())
+        {
+            auto oneApiDevice = gpuSelector.makeDevice(0);
+            if(!runOneApi(oneApiDevice, "gpu"))
+                return 1;
+        }
+        else
+        {
+            std::cerr << "sort_consumer: no OneApi CPU or Intel GPU device available\n";
             return 2;
         }
-        auto oneApiDevice = selector.makeDevice(0);
-        auto oneApiQueue = oneApiDevice.makeQueue();
-        std::vector<int> source{9, 2, 7, 4, 8, 3};
-        auto hostView = alpaka::makeView(device, source.data(), Vec1{source.size()});
-        auto deviceBuffer = alpaka::onHost::alloc<int>(oneApiDevice, Vec1{source.size()});
-        auto deviceView = alpaka::makeView(deviceBuffer);
-        alpaka::onHost::memcpy(oneApiQueue, deviceView, hostView);
-        alpaka::sort::onHost::sort(oneApiQueue, alpaka::exec::oneApi, deviceView);
-        alpaka::onHost::memcpy(oneApiQueue, hostView, deviceView);
-        alpaka::onHost::wait(oneApiQueue);
-        if(!std::is_sorted(source.begin(), source.end()))
-        {
-            std::cerr << "sort_consumer: OneApi CPU sort failed\n";
-            return 1;
-        }
-        std::cout << "sort_consumer: oneapi-cpu=ok\n";
     }
 #endif
 

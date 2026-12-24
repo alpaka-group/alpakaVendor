@@ -23,7 +23,18 @@ static_assert(ALPAKAV_HAS_SORT_THRUST_OMP == 1, "Thrust/OpenMP headers must be a
 #if !defined(THRUST_DEVICE_SYSTEM) || !defined(THRUST_DEVICE_SYSTEM_OMP)
 #    error "The Thrust target must define THRUST_DEVICE_SYSTEM=THRUST_DEVICE_SYSTEM_OMP."
 #endif
+#if defined(ALPAKAV_SORT_THRUST_CUDA) && ALPAKAV_SORT_THRUST_CUDA
+// Mixed CUDA+OMP uses one Thrust target with THRUST_DEVICE_SYSTEM=CUDA; the host system is still OMP.
+static_assert(
+    THRUST_DEVICE_SYSTEM == THRUST_DEVICE_SYSTEM_CUDA,
+    "Mixed AlpakaSortThrust must select the CUDA system.");
+#    if !defined(THRUST_HOST_SYSTEM) || !defined(THRUST_HOST_SYSTEM_OMP)
+#        error "The mixed Thrust target must define THRUST_HOST_SYSTEM=THRUST_HOST_SYSTEM_OMP."
+#    endif
+static_assert(THRUST_HOST_SYSTEM == THRUST_HOST_SYSTEM_OMP, "AlpakaSortThrust must select the OMP host system.");
+#else
 static_assert(THRUST_DEVICE_SYSTEM == THRUST_DEVICE_SYSTEM_OMP, "AlpakaSortThrust must select the OMP system.");
+#endif
 
 using namespace alpakaVendor::test::sort;
 
