@@ -26,6 +26,26 @@ option(alpakaV_DEP_ROCFFT "Enable rocFFT HIP backend." OFF)
 option(alpakaV_DEP_ROCBLAS "Enable rocBLAS HIP backend." OFF)
 option(alpakaV_DEP_ONEMKL "Enable oneMKL DFT and BLAS oneAPI backends." OFF)
 option(alpakaV_DOCS "Build documentation and code snippets." OFF)
+# Sorting module options keep the guide's alpakaV_SORT* names (they select module capabilities, not FFT/BLAS
+# vendor libraries); the ALPAKAV_SORT* compile definitions are derived from them below.
+option(alpakaV_SORT "Enable the sorting module and its tests (requires alpakaV_TESTS for tests)." OFF)
+option(
+    alpakaV_SORT_THRUST_OMP
+    "Enable the native OpenMP sorting backend via Thrust (guide option alpakaV_SORT_THRUST_OMP)."
+    OFF
+)
+option(
+    alpakaV_SORT_THRUST_TBB
+    "Enable the optional native TBB sorting backend via Thrust (guide option alpakaV_SORT_THRUST_TBB)."
+    OFF
+)
+option(alpakaV_SORT_THRUST_CUDA "Enable the CUDA Thrust sorting backend (guide option alpakaV_SORT_THRUST_CUDA)." OFF)
+option(alpakaV_SORT_ROCTHRUST "Enable the HIP rocThrust sorting backend (guide option alpakaV_SORT_ROCTHRUST)." OFF)
+option(
+    alpakaV_SORT_ONEDPL
+    "Enable the SYCL oneDPL sorting backend including SYCL CPU devices (guide option alpakaV_SORT_ONEDPL)."
+    OFF
+)
 
 if(alpaka_DEP_HIP)
     enable_language(HIP)
@@ -94,6 +114,20 @@ if(alpakaV_DEP_ONEMKL)
     endif()
 endif()
 
+if(
+    alpakaV_SORT_THRUST_OMP
+    OR alpakaV_SORT_THRUST_TBB
+    OR alpakaV_SORT_THRUST_CUDA
+    OR alpakaV_SORT_ROCTHRUST
+    OR alpakaV_SORT_ONEDPL
+)
+    message(
+        FATAL_ERROR
+        "The vendor sorting backends (alpakaV_SORT_THRUST_OMP/TBB/CUDA, alpakaV_SORT_ROCTHRUST, alpakaV_SORT_ONEDPL) "
+        "are not implemented in this revision; the serial sorting core builds without vendor sort dependencies."
+    )
+endif()
+
 add_library(alpakaVendor INTERFACE)
 add_library(alpakaVendor::alpakaVendor ALIAS alpakaVendor)
 
@@ -113,6 +147,12 @@ target_compile_definitions(
         ALPAKAV_DEP_ROCFFT=$<BOOL:${alpakaV_DEP_ROCFFT}>
         ALPAKAV_DEP_ROCBLAS=$<BOOL:${alpakaV_DEP_ROCBLAS}>
         ALPAKAV_DEP_ONEMKL=$<BOOL:${alpakaV_DEP_ONEMKL}>
+        ALPAKAV_SORT=$<BOOL:${alpakaV_SORT}>
+        ALPAKAV_SORT_THRUST_OMP=$<BOOL:${alpakaV_SORT_THRUST_OMP}>
+        ALPAKAV_SORT_THRUST_TBB=$<BOOL:${alpakaV_SORT_THRUST_TBB}>
+        ALPAKAV_SORT_THRUST_CUDA=$<BOOL:${alpakaV_SORT_THRUST_CUDA}>
+        ALPAKAV_SORT_ROCTHRUST=$<BOOL:${alpakaV_SORT_ROCTHRUST}>
+        ALPAKAV_SORT_ONEDPL=$<BOOL:${alpakaV_SORT_ONEDPL}>
 )
 if(alpakaV_DEP_FFTW)
     target_link_libraries(alpakaVendor INTERFACE PkgConfig::FFTW3)

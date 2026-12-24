@@ -6,8 +6,36 @@
 cmake_minimum_required(VERSION 3.25.2)
 
 alpaka_install_catch2()
+
+# Shared device gating for every test target. Sort-only configurations (FFTW/BLAS disabled) keep host CPU tests
+# enabled; vendor device kinds stay enabled when the matching FFT/BLAS or sorting backend option is on.
+function(alpakaV_apply_device_definitions target_name)
+    if(NOT alpakaV_DEP_FFTW AND NOT alpakaV_DEP_OPENBLAS AND NOT alpakaV_SORT)
+        target_compile_definitions(${target_name} PRIVATE ALPAKA_DISABLE_Host_Cpu ALPAKA_DISABLE_Host_NumaCpu)
+    endif()
+    if(NOT alpakaV_DEP_CUFFT AND NOT alpakaV_DEP_CUBLAS AND NOT alpakaV_SORT_THRUST_CUDA)
+        target_compile_definitions(${target_name} PRIVATE ALPAKA_DISABLE_Cuda_NvidiaGpu)
+    endif()
+    if(NOT alpakaV_DEP_ROCFFT AND NOT alpakaV_DEP_ROCBLAS AND NOT alpakaV_SORT_ROCTHRUST)
+        target_compile_definitions(${target_name} PRIVATE ALPAKA_DISABLE_Hip_AmdGpu)
+    endif()
+    if(NOT alpakaV_DEP_ONEMKL AND NOT alpakaV_SORT_ONEDPL)
+        target_compile_definitions(
+            ${target_name}
+            PRIVATE
+                ALPAKA_DISABLE_OneApi_Cpu
+                ALPAKA_DISABLE_OneApi_IntelGpu
+                ALPAKA_DISABLE_OneApi_NvidiaGpu
+                ALPAKA_DISABLE_OneApi_AmdGpu
+        )
+    endif()
+endfunction()
+
 function(alpakaV_add_test_target target_prefix folder)
     file(GLOB_RECURSE test_sources CONFIGURE_DEPENDS "${folder}/*.cpp")
+    if(NOT alpakaV_SORT)
+        list(FILTER test_sources EXCLUDE REGEX "/sort/|/sort_[^/]*\\.cpp$")
+    endif()
     foreach(source_file ${test_sources})
         get_filename_component(source_file_name ${source_file} NAME_WE)
         get_filename_component(test_folder_name ${source_file} DIRECTORY)
@@ -23,31 +51,7 @@ function(alpakaV_add_test_target target_prefix folder)
             ${test_target_name}
             PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit ${CMAKE_CURRENT_SOURCE_DIR}/include
         )
-        if(NOT alpakaV_DEP_FFTW AND NOT alpakaV_DEP_OPENBLAS)
-            target_compile_definitions(${test_target_name} PRIVATE ALPAKA_DISABLE_Host_Cpu ALPAKA_DISABLE_Host_NumaCpu)
-        endif()
-        if(NOT alpakaV_DEP_CUFFT)
-            target_compile_definitions(${test_target_name} PRIVATE ALPAKA_DISABLE_Cuda_NvidiaGpu)
-        endif()
-        if(NOT alpakaV_DEP_CUBLAS)
-            target_compile_definitions(${test_target_name} PRIVATE ALPAKA_DISABLE_Cuda_NvidiaGpu)
-        endif()
-        if(NOT alpakaV_DEP_ROCFFT)
-            target_compile_definitions(${test_target_name} PRIVATE ALPAKA_DISABLE_Hip_AmdGpu)
-        endif()
-        if(NOT alpakaV_DEP_ROCBLAS)
-            target_compile_definitions(${test_target_name} PRIVATE ALPAKA_DISABLE_Hip_AmdGpu)
-        endif()
-        if(NOT alpakaV_DEP_ONEMKL)
-            target_compile_definitions(
-                ${test_target_name}
-                PRIVATE
-                    ALPAKA_DISABLE_OneApi_Cpu
-                    ALPAKA_DISABLE_OneApi_IntelGpu
-                    ALPAKA_DISABLE_OneApi_NvidiaGpu
-                    ALPAKA_DISABLE_OneApi_AmdGpu
-            )
-        endif()
+        alpakav_apply_device_definitions(${test_target_name})
         # ThreadSanitizer needs low ASLR entropy. A CI job container cannot change the host
         # `/proc/sys/vm/mmap_rnd_bits`, so disable ASLR per process for the discovery run and every
         # ctest invocation via Catch2's test executor. `setarch -R` only affects this process tree.
@@ -63,7 +67,13 @@ function(alpakaV_add_test_target target_prefix folder)
             endif()
         endif()
         alpaka_finalize(${test_target_name})
-        catch_discover_tests(${test_target_name})
+        if(source_file MATCHES "/unit/sort/" OR source_file MATCHES "/integr/sort_")
+            # Catch2 v3.15 writes PROPERTIES list values unquoted, which breaks multi-label values; the test tags
+            # carry the sort label set (sort, sort-serial, sort-layout, sort-queue, ...) and are promoted as-is.
+            catch_discover_tests(${test_target_name} ADD_TAGS_AS_LABELS)
+        else()
+            catch_discover_tests(${test_target_name})
+        endif()
     endforeach()
 endfunction()
 
@@ -81,31 +91,7 @@ function(alpakaV_add_negative_const_output_check)
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
     target_compile_definitions(${test_target_name} PRIVATE ALPAKAV_BLAS_TEST_NEGATIVE_CONST_OUTPUT)
-    if(NOT alpakaV_DEP_FFTW AND NOT alpakaV_DEP_OPENBLAS)
-        target_compile_definitions(${test_target_name} PRIVATE ALPAKA_DISABLE_Host_Cpu ALPAKA_DISABLE_Host_NumaCpu)
-    endif()
-    if(NOT alpakaV_DEP_CUFFT)
-        target_compile_definitions(${test_target_name} PRIVATE ALPAKA_DISABLE_Cuda_NvidiaGpu)
-    endif()
-    if(NOT alpakaV_DEP_CUBLAS)
-        target_compile_definitions(${test_target_name} PRIVATE ALPAKA_DISABLE_Cuda_NvidiaGpu)
-    endif()
-    if(NOT alpakaV_DEP_ROCFFT)
-        target_compile_definitions(${test_target_name} PRIVATE ALPAKA_DISABLE_Hip_AmdGpu)
-    endif()
-    if(NOT alpakaV_DEP_ROCBLAS)
-        target_compile_definitions(${test_target_name} PRIVATE ALPAKA_DISABLE_Hip_AmdGpu)
-    endif()
-    if(NOT alpakaV_DEP_ONEMKL)
-        target_compile_definitions(
-            ${test_target_name}
-            PRIVATE
-                ALPAKA_DISABLE_OneApi_Cpu
-                ALPAKA_DISABLE_OneApi_IntelGpu
-                ALPAKA_DISABLE_OneApi_NvidiaGpu
-                ALPAKA_DISABLE_OneApi_AmdGpu
-        )
-    endif()
+    alpakav_apply_device_definitions(${test_target_name})
     alpaka_finalize(${test_target_name})
     # The compile is expected to fail: WILL_FAIL turns the build failure into a passing test, so a regression that
     # makes a const output form flips the result to "failed" and the CI turns red.
@@ -283,10 +269,37 @@ void fixture(auto const& xd)
     set_tests_properties(blas_descriptor_narrowing_guard_int32_t_casts PROPERTIES WILL_FAIL TRUE)
 endfunction()
 
+# Negative compile-time contracts for the sorting API (const outputs/indices, bool/non-integral indices,
+# unsupported executor/API pair, 1D alias with ND view, invalid comparator). Each target is EXCLUDE_FROM_ALL;
+# the CTest entry builds it and expects failure via WILL_FAIL.
+function(alpakaV_add_sort_negative_compile_tests)
+    file(GLOB sort_negative_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/negativeSort/*.cpp")
+    foreach(source_file ${sort_negative_sources})
+        get_filename_component(case_name "${source_file}" NAME_WE)
+        set(test_target_name "sort_neg_${case_name}")
+        add_executable(${test_target_name} EXCLUDE_FROM_ALL "${source_file}")
+        target_link_libraries(${test_target_name} PRIVATE alpakaVendor::alpakaVendor alpaka::alpaka)
+        target_include_directories(
+            ${test_target_name}
+            PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit ${CMAKE_CURRENT_SOURCE_DIR}/include
+        )
+        alpakav_apply_device_definitions(${test_target_name})
+        alpaka_finalize(${test_target_name})
+        add_test(
+            NAME sort_negative_compile_${case_name}
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${test_target_name} --config $<CONFIG>
+        )
+        set_tests_properties(sort_negative_compile_${case_name} PROPERTIES WILL_FAIL TRUE LABELS "sort;sort-layout")
+    endforeach()
+endfunction()
+
 alpakav_add_test_target(unit_test_ ${CMAKE_CURRENT_SOURCE_DIR}/unit)
 alpakav_add_test_target(integr_test_ ${CMAKE_CURRENT_SOURCE_DIR}/integr)
 if(alpakaV_TESTS)
     alpakav_add_negative_const_output_check()
     alpakav_add_blas_descriptor_narrowing_guard()
     alpakav_add_blas_descriptor_narrowing_negative_fixtures()
+    if(alpakaV_SORT)
+        alpakav_add_sort_negative_compile_tests()
+    endif()
 endif()
