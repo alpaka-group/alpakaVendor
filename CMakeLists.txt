@@ -83,6 +83,20 @@ if(alpakaV_SORT_THRUST_CUDA AND NOT alpakaV_SORT_THRUST_OMP)
     )
 endif()
 
+# Sorting backends need the matching bundled-alpaka device dependency enabled before alpaka's CMake runs so the
+# device target, flags and libraries are created. Reject explicit inconsistent cache values instead of silently
+# building without the device target.
+if(alpakaV_SORT_THRUST_CUDA)
+    if(DEFINED alpaka_DEP_CUDA AND NOT alpaka_DEP_CUDA)
+        message(
+            FATAL_ERROR
+            "alpakaV_SORT_THRUST_CUDA=ON requires alpaka_DEP_CUDA=ON so the bundled alpaka provides the "
+            "alpaka::cuda target. Remove -Dalpaka_DEP_CUDA=OFF or disable alpakaV_SORT_THRUST_CUDA."
+        )
+    endif()
+    set(alpaka_DEP_CUDA ON CACHE BOOL "Enable the CUDA alpaka dependency (required by alpakaV_SORT_THRUST_CUDA)." FORCE)
+endif()
+
 # ROCm location for the HIP Clang compiler (never hipcc); expose as a cache variable instead of a hardcoded path.
 if(alpakaV_SORT_ROCTHRUST)
     set(alpakaV_ROCM_PATH
@@ -90,16 +104,60 @@ if(alpakaV_SORT_ROCTHRUST)
         CACHE PATH
         "ROCm installation root used to locate the HIP Clang compiler (never the hipcc wrapper)."
     )
+    if(CMAKE_HIP_COMPILER)
+        get_filename_component(_alpakaV_hip_compiler_name "${CMAKE_HIP_COMPILER}" NAME)
+        if(_alpakaV_hip_compiler_name MATCHES "^hipcc")
+            message(
+                FATAL_ERROR
+                "CMAKE_HIP_COMPILER='${CMAKE_HIP_COMPILER}' is the hipcc wrapper, which alpakaV_SORT_ROCTHRUST does "
+                "not support. Configure the ROCm clang++ HIP compiler explicitly, for example "
+                "-DCMAKE_HIP_COMPILER=<rocm root>/llvm/bin/clang++ (or set -DalpakaV_ROCM_PATH=<rocm root>)."
+            )
+        endif()
+    elseif(alpakaV_ROCM_PATH)
+        set(CMAKE_HIP_COMPILER
+            "${alpakaV_ROCM_PATH}/llvm/bin/clang++"
+            CACHE FILEPATH
+            "HIP Clang compiler (never the hipcc wrapper)."
+        )
+    else()
+        message(
+            FATAL_ERROR
+            "alpakaV_SORT_ROCTHRUST=ON requires a ROCm HIP compiler. Set -DalpakaV_ROCM_PATH=<rocm root> (uses "
+            "<rocm root>/llvm/bin/clang++) or -DCMAKE_HIP_COMPILER=<rocm root>/llvm/bin/clang++. The hipcc wrapper "
+            "is not supported."
+        )
+    endif()
+    if(DEFINED alpaka_DEP_HIP AND NOT alpaka_DEP_HIP)
+        message(
+            FATAL_ERROR
+            "alpakaV_SORT_ROCTHRUST=ON requires alpaka_DEP_HIP=ON so the bundled alpaka provides the alpaka::hip "
+            "target. Remove -Dalpaka_DEP_HIP=OFF or disable alpakaV_SORT_ROCTHRUST."
+        )
+    endif()
+    set(alpaka_DEP_HIP ON CACHE BOOL "Enable the HIP alpaka dependency (required by alpakaV_SORT_ROCTHRUST)." FORCE)
+endif()
+
+if(alpakaV_SORT_ONEDPL)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "IntelLLVM")
+        message(
+            FATAL_ERROR
+            "alpakaV_SORT_ONEDPL=ON requires the Intel oneAPI DPC++ compiler (icpx). Found C++ compiler "
+            "'${CMAKE_CXX_COMPILER}' with id '${CMAKE_CXX_COMPILER_ID}'. Configure with -DCMAKE_CXX_COMPILER=icpx and "
+            "source the oneAPI environment."
+        )
+    endif()
+    if(DEFINED alpaka_DEP_ONEAPI AND NOT alpaka_DEP_ONEAPI)
+        message(
+            FATAL_ERROR
+            "alpakaV_SORT_ONEDPL=ON requires alpaka_DEP_ONEAPI=ON so the bundled alpaka provides the alpaka::oneapi "
+            "target. Remove -Dalpaka_DEP_ONEAPI=OFF or disable alpakaV_SORT_ONEDPL."
+        )
+    endif()
+    set(alpaka_DEP_ONEAPI ON CACHE BOOL "Enable the oneAPI alpaka dependency (required by alpakaV_SORT_ONEDPL)." FORCE)
 endif()
 
 # Language enablement must happen in top-level scope before vendor targets and test sources are configured.
-if(alpakaV_SORT_ROCTHRUST AND NOT CMAKE_HIP_COMPILER AND alpakaV_ROCM_PATH)
-    set(CMAKE_HIP_COMPILER
-        "${alpakaV_ROCM_PATH}/llvm/bin/clang++"
-        CACHE FILEPATH
-        "HIP Clang compiler (never the hipcc wrapper)."
-    )
-endif()
 if(alpaka_DEP_HIP OR alpakaV_SORT_ROCTHRUST)
     enable_language(HIP)
 endif()
@@ -182,6 +240,29 @@ target_include_directories(
     INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_link_libraries(alpakaVendor INTERFACE $<BUILD_INTERFACE:alpaka::alpaka>)
+if(alpakaV_SORT)
+    # Link the device target matching the selected sorting backend so consumers receive the device compile flags and
+    # libraries. Installed consumers re-enable the same alpaka_DEP_* and append the target in
+    # alpakaVendorConfig.cmake.in.
+    if(alpakaV_SORT_THRUST_CUDA)
+        if(NOT TARGET alpaka::cuda)
+            message(FATAL_ERROR "alpakaV_SORT_THRUST_CUDA=ON requires the bundled alpaka target alpaka::cuda.")
+        endif()
+        target_link_libraries(alpakaVendor INTERFACE $<BUILD_INTERFACE:alpaka::cuda>)
+    endif()
+    if(alpakaV_SORT_ROCTHRUST)
+        if(NOT TARGET alpaka::hip)
+            message(FATAL_ERROR "alpakaV_SORT_ROCTHRUST=ON requires the bundled alpaka target alpaka::hip.")
+        endif()
+        target_link_libraries(alpakaVendor INTERFACE $<BUILD_INTERFACE:alpaka::hip>)
+    endif()
+    if(alpakaV_SORT_ONEDPL)
+        if(NOT TARGET alpaka::oneapi)
+            message(FATAL_ERROR "alpakaV_SORT_ONEDPL=ON requires the bundled alpaka target alpaka::oneapi.")
+        endif()
+        target_link_libraries(alpakaVendor INTERFACE $<BUILD_INTERFACE:alpaka::oneapi>)
+    endif()
+endif()
 target_compile_definitions(
     alpakaVendor
     INTERFACE
@@ -244,6 +325,15 @@ if(alpakaV_SORT)
         find_package(Thrust REQUIRED CONFIG)
         thrust_create_target(AlpakaSortThrust HOST OMP DEVICE CUDA)
         target_link_libraries(alpakaVendor INTERFACE AlpakaSortThrust OpenMP::OpenMP_CXX)
+        # Forward the host OpenMP flags to CUDA compilation when the OpenMP host runtime is available only through
+        # this sorting configuration (alpaka_DEP_OMP may be OFF in a minimal CUDA+sort build).
+        if(NOT alpaka_DEP_OMP)
+            if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+                target_compile_options(alpakaVendor INTERFACE "$<$<COMPILE_LANGUAGE:CUDA>:SHELL:-Xcompiler -fopenmp>")
+            elseif(CMAKE_CUDA_COMPILER_ID STREQUAL "Clang")
+                target_compile_options(alpakaVendor INTERFACE "$<$<COMPILE_LANGUAGE:CUDA>:SHELL:-fopenmp>")
+            endif()
+        endif()
     endif()
     # rocThrust HIP backend. The rocthrust package is located through CMAKE_PREFIX_PATH/rocthrust_DIR.
     if(alpakaV_SORT_ROCTHRUST)

@@ -545,6 +545,117 @@
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "clang++"
       }
+    },
+    {
+      "name": "sort-base",
+      "hidden": true,
+      "inherits": [
+        "release-base"
+      ],
+      "cacheVariables": {
+        "alpakaV_DEP_FFTW": "OFF",
+        "alpakaV_DEP_OPENBLAS": "OFF",
+        "alpakaV_DEP_CUFFT": "OFF",
+        "alpakaV_DEP_CUBLAS": "OFF",
+        "alpakaV_DEP_ROCFFT": "OFF",
+        "alpakaV_DEP_ROCBLAS": "OFF",
+        "alpakaV_DEP_ONEMKL": "OFF",
+        "alpakaV_DOCS": "OFF",
+        "alpakaV_SORT": "ON"
+      }
+    },
+    {
+      "name": "sort-oneapi-base",
+      "hidden": true,
+      "inherits": [
+        "sort-base"
+      ],
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "icpx",
+        "alpaka_DEP_HWLOC": "OFF",
+        "alpaka_DEP_ONEAPI": "ON",
+        "alpaka_DEP_OMP": "OFF",
+        "alpaka_ONEAPI_Cpu": "OFF",
+        "alpaka_ONEAPI_IntelGpu": "OFF",
+        "alpaka_ONEAPI_NvidiaGpu": "OFF",
+        "alpaka_ONEAPI_AmdGpu": "OFF",
+        "alpakaV_SORT_ONEDPL": "ON"
+      }
+    },
+    {
+      "name": "rel-sort-serial",
+      "inherits": [
+        "sort-base"
+      ],
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++",
+        "alpaka_DEP_OMP": "OFF",
+        "alpaka_DEP_TBB": "OFF",
+        "alpaka_DEP_HWLOC": "OFF"
+      }
+    },
+    {
+      "name": "rel-sort-omp",
+      "inherits": [
+        "sort-base"
+      ],
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++",
+        "alpaka_DEP_OMP": "ON",
+        "alpaka_DEP_TBB": "OFF",
+        "alpaka_DEP_HWLOC": "OFF",
+        "alpakaV_SORT_THRUST_OMP": "ON"
+      }
+    },
+    {
+      "name": "rel-sort-oneapi-cpu",
+      "inherits": [
+        "sort-oneapi-base"
+      ],
+      "cacheVariables": {
+        "alpaka_ONEAPI_Cpu": "ON"
+      }
+    },
+    {
+      "name": "rel-sort-oneapi-gpu",
+      "inherits": [
+        "sort-oneapi-base"
+      ],
+      "cacheVariables": {
+        "alpaka_ONEAPI_IntelGpu": "ON"
+      }
+    },
+    {
+      "name": "rel-sort-cuda-omp",
+      "inherits": [
+        "sort-base"
+      ],
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_CUDA_COMPILER": "nvcc",
+        "CMAKE_CUDA_ARCHITECTURES": "80",
+        "alpaka_CUDA_NvidiaGpu": "ON",
+        "alpaka_DEP_CUDA": "ON",
+        "alpaka_DEP_OMP": "ON",
+        "alpaka_DEP_HWLOC": "OFF",
+        "alpakaV_SORT_THRUST_OMP": "ON",
+        "alpakaV_SORT_THRUST_CUDA": "ON"
+      }
+    },
+    {
+      "name": "rel-sort-hip",
+      "inherits": [
+        "sort-base"
+      ],
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_HIP_ARCHITECTURES": "gfx1100",
+        "alpaka_HIP_AmdGpu": "ON",
+        "alpaka_DEP_HIP": "ON",
+        "alpaka_DEP_OMP": "OFF",
+        "alpaka_DEP_HWLOC": "OFF",
+        "alpakaV_SORT_ROCTHRUST": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -699,6 +810,30 @@
     {
       "name": "dbg-host-numacpu-clang-ubsan",
       "configurePreset": "dbg-host-numacpu-clang-ubsan"
+    },
+    {
+      "name": "rel-sort-serial",
+      "configurePreset": "rel-sort-serial"
+    },
+    {
+      "name": "rel-sort-omp",
+      "configurePreset": "rel-sort-omp"
+    },
+    {
+      "name": "rel-sort-oneapi-cpu",
+      "configurePreset": "rel-sort-oneapi-cpu"
+    },
+    {
+      "name": "rel-sort-oneapi-gpu",
+      "configurePreset": "rel-sort-oneapi-gpu"
+    },
+    {
+      "name": "rel-sort-cuda-omp",
+      "configurePreset": "rel-sort-cuda-omp"
+    },
+    {
+      "name": "rel-sort-hip",
+      "configurePreset": "rel-sort-hip"
     }
   ],
   "testPresets": [
@@ -853,6 +988,30 @@
     {
       "name": "dbg-host-numacpu-clang-ubsan",
       "configurePreset": "dbg-host-numacpu-clang-ubsan"
+    },
+    {
+      "name": "rel-sort-serial",
+      "configurePreset": "rel-sort-serial"
+    },
+    {
+      "name": "rel-sort-omp",
+      "configurePreset": "rel-sort-omp"
+    },
+    {
+      "name": "rel-sort-oneapi-cpu",
+      "configurePreset": "rel-sort-oneapi-cpu"
+    },
+    {
+      "name": "rel-sort-oneapi-gpu",
+      "configurePreset": "rel-sort-oneapi-gpu"
+    },
+    {
+      "name": "rel-sort-cuda-omp",
+      "configurePreset": "rel-sort-cuda-omp"
+    },
+    {
+      "name": "rel-sort-hip",
+      "configurePreset": "rel-sort-hip"
     }
   ]
 }
