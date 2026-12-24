@@ -42,7 +42,7 @@ namespace alpaka::sort
         using is_transparent = void;
 
         template<typename T, typename U>
-        ALPAKA_FN_HOST_ACC constexpr bool operator()(T const& a, U const& b) const noexcept(noexcept(a < b))
+        ALPAKA_FN_HOST_ACC constexpr bool operator()(T const& a, U const& b) const noexcept(noexcept(a > b))
         {
             return a > b;
         }

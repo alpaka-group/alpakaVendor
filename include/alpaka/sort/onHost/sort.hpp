@@ -20,7 +20,9 @@
 namespace alpaka::sort::internal
 {
     template<typename T_View>
-    inline constexpr bool viewHasApi_v = requires(T_View const& view) { view.getApi(); };
+    inline constexpr bool viewHasApi_v = requires(T_View const& view) {
+        { view.getApi() } -> alpaka::concepts::Api;
+    };
 
     template<typename T_Queue, typename T_View>
     inline void validateViewApi(T_Queue const& queue, T_View const& view, char const* opName, char const* operandName)
@@ -39,6 +41,13 @@ namespace alpaka::sort::internal
                     std::string{operandName} + " belongs to API '" + apiName<ViewApi>() + "' but the queue uses API '"
                         + apiName<QueueApi>() + "'; allocate operands on the queue's device.");
             }
+        }
+        else
+        {
+            fail(
+                opName,
+                std::string{operandName} + " is a view without API metadata (for example alpaka::MdSpan); create it "
+                    + "with alpaka::makeView on the queue's device so operand accessibility can be validated.");
         }
     }
 
@@ -146,6 +155,7 @@ namespace alpaka::sort::internal
         else
         {
             auto keyDescriptor = makeViewDescriptor<Access::writable>(view, opName, "data");
+            (void) checkedSliceCount<T_Axis>(keyDescriptor, opName, "data");
             validateViewApi(queue, view, opName, "data");
             SortFn::call(
                 queue,
@@ -253,6 +263,7 @@ namespace alpaka::sort::internal
             auto keyDescriptor = makeViewDescriptor<Access::writable>(keys, opName, "keys");
             auto valueDescriptor = makeViewDescriptor<Access::writable>(values, opName, "values");
             validateSameShape(keyDescriptor, "keys", valueDescriptor, "values", opName);
+            (void) checkedSliceCount<T_Axis>(keyDescriptor, opName, "keys");
             validateNoOperandOverlap(
                 keyDescriptor,
                 valueDescriptor,
@@ -384,6 +395,7 @@ namespace alpaka::sort::internal
             auto keyDescriptor = makeViewDescriptor<Access::readOnly>(keys, opName, "keys");
             auto indexDescriptor = makeViewDescriptor<Access::writable>(indices, opName, "indices");
             validateSameShape(keyDescriptor, "keys", indexDescriptor, "indices", opName);
+            (void) checkedSliceCount<T_Axis>(keyDescriptor, opName, "keys");
             if(keyDescriptor.count > 0u)
             {
                 auto const geometry = sliceGeometry<T_Axis>(keyDescriptor);

@@ -37,59 +37,69 @@ namespace
             return 0u;
         }
 
-        reference operator[](alpaka::Vec<index_type, 0u> const&)
+        [[maybe_unused]] static consteval alpaka::api::Host getApi()
+        {
+            return {};
+        }
+
+        [[maybe_unused]] reference operator[](alpaka::Vec<index_type, 0u> const&)
         {
             return *ptr;
         }
 
-        const_reference operator[](alpaka::Vec<index_type, 0u> const&) const
+        [[maybe_unused]] const_reference operator[](alpaka::Vec<index_type, 0u> const&) const
         {
             return *ptr;
         }
 
-        reference operator*()
+        [[maybe_unused]] reference operator*()
         {
             return *ptr;
         }
 
-        const_reference operator*() const
+        [[maybe_unused]] const_reference operator*() const
         {
             return *ptr;
         }
 
-        pointer data()
+        [[maybe_unused]] pointer data()
         {
             return ptr;
         }
 
-        const_pointer data() const
+        [[maybe_unused]] const_pointer data() const
         {
             return ptr;
         }
 
-        explicit operator bool() const
+        [[maybe_unused]] explicit operator bool() const
         {
             return true;
         }
 
-        auto getExtents() const
+        [[maybe_unused]] auto getExtents() const
         {
             return alpaka::Vec<index_type, 0u>{};
         }
 
-        auto getPitches() const
+        [[maybe_unused]] auto getPitches() const
         {
             return alpaka::Vec<index_type, 0u>{};
         }
 
-        auto getAlignment() const
+        [[maybe_unused]] auto getAlignment() const
         {
             return alpaka::Alignment<>{};
         }
     };
 
-    /** Minimal mdspan-like view with configurable extent and pitch value types for invalid metadata tests. */
-    template<typename T_Value, std::size_t T_Rank, typename T_Extent = std::size_t, typename T_Pitch = std::size_t>
+    /** Minimal mdspan-like view with configurable extent, pitch and API metadata for validation tests. */
+    template<
+        typename T_Value,
+        std::size_t T_Rank,
+        typename T_Extent = std::size_t,
+        typename T_Pitch = std::size_t,
+        typename T_Api = alpaka::api::Host>
     struct MockView
     {
         using value_type = T_Value;
@@ -167,7 +177,28 @@ namespace
         {
             return alpaka::Alignment<>{};
         }
+
+        static consteval T_Api getApi()
+        {
+            return T_Api{};
+        }
     };
+
+#if !defined(ALPAKA_LANG_CUDA) || !ALPAKA_LANG_CUDA
+    /** Minimal queue-like metadata object used to exercise API mismatch validation without a device. */
+    struct MockCudaQueue
+    {
+        static consteval alpaka::api::Cuda getApi()
+        {
+            return {};
+        }
+
+        static consteval alpaka::deviceKind::NvidiaGpu getDeviceKind()
+        {
+            return {};
+        }
+    };
+#endif
 
     struct EmitCounter
     {
@@ -363,6 +394,40 @@ TEST_CASE("sort validation rejects overlap between operands", "[unit][sort][sort
         std::invalid_argument);
 }
 
+TEST_CASE("sort validation rejects API-less views and API mismatches", "[unit][sort][sort-layout]")
+{
+    auto device = alpaka::onHost::makeHostDevice();
+    auto queue = device.makeQueue();
+    using Vec1 = alpaka::Vec<std::size_t, 1u>;
+
+    // alpaka::MdSpan carries no API metadata; it must be rejected instead of skipping API validation.
+    std::array<int, 3> mdspanStorage{3, 1, 2};
+    auto mdspanView = alpaka::makeMdSpan(mdspanStorage.data(), Vec1{mdspanStorage.size()});
+    CHECK_THROWS_AS(alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuSerial, mdspanView), std::invalid_argument);
+    CHECK((mdspanStorage == std::array<int, 3>{3, 1, 2}));
+
+    // A Host view advertised with CUDA API metadata is rejected on a Host queue.
+    std::vector<int> hostStorage{3, 1, 2};
+    MockView<int, 1u, std::size_t, std::size_t, alpaka::api::Cuda> cudaMetadataView{
+        hostStorage.data(),
+        Vec1{hostStorage.size()},
+        Vec1{sizeof(int)}};
+    CHECK_THROWS_AS(
+        alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuSerial, cudaMetadataView),
+        std::invalid_argument);
+    CHECK((hostStorage == std::vector<int>{3, 1, 2}));
+
+#if !defined(ALPAKA_LANG_CUDA) || !ALPAKA_LANG_CUDA
+    // A host-backed view passed with a CUDA executor/queue must throw before launching; the host CXX translation
+    // unit reaches only the throwing CUDA stub after the API check.
+    std::vector<int> values{3, 1, 2};
+    MockView<int, 1u> hostView{values.data(), Vec1{values.size()}, Vec1{sizeof(int)}};
+    MockCudaQueue cudaQueue;
+    CHECK_THROWS_AS(alpaka::sort::onHost::sortAll(cudaQueue, alpaka::exec::gpuCuda, hostView), std::invalid_argument);
+    CHECK((values == std::vector<int>{3, 1, 2}));
+#endif
+}
+
 TEST_CASE("sort validation rejects arithmetic overflow", "[unit][sort][sort-layout]")
 {
     auto device = alpaka::onHost::makeHostDevice();
@@ -394,6 +459,37 @@ TEST_CASE("sort validation rejects arithmetic overflow", "[unit][sort][sort-layo
         alpaka::Vec<std::size_t, 2u>{(std::size_t{1u} << 23u) * sizeof(int), sizeof(int)}};
     CHECK_THROWS_AS(
         alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuSerial, ptrdiffOverflow),
+        std::invalid_argument);
+
+    // Small element count with a huge pitch/stride that exceeds ptrdiff_t must be rejected (uint8 extents {3,1}).
+    std::vector<std::uint8_t> byteStorage(16u, 0u);
+    MockView<std::uint8_t, 2u> hugeStrideSmallCount{
+        byteStorage.data(),
+        alpaka::Vec<std::size_t, 2u>{3u, 1u},
+        alpaka::Vec<std::size_t, 2u>{(std::size_t{1u} << 62u) + 2u, 1u}};
+    CHECK_THROWS_AS(
+        alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuSerial, hugeStrideSmallCount),
+        std::invalid_argument);
+    CHECK_THROWS_AS(
+        alpaka::sort::onHost::sortAlong(queue, alpaka::exec::cpuSerial, hugeStrideSmallCount, alpaka::sort::Axis<0>{}),
+        std::invalid_argument);
+
+    // A stride that fits ptrdiff_t but whose farthest element offset (2 * 2^62) does not.
+    MockView<std::uint8_t, 2u> hugeOffsetSmallCount{
+        byteStorage.data(),
+        alpaka::Vec<std::size_t, 2u>{3u, 1u},
+        alpaka::Vec<std::size_t, 2u>{std::size_t{1u} << 62u, 1u}};
+    CHECK_THROWS_AS(
+        alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuSerial, hugeOffsetSmallCount),
+        std::invalid_argument);
+
+    // Slice count overflow is rejected for the overflowing axis instead of wrapping to zero.
+    MockView<int, 3u> hugeSliceCount{
+        storage.data(),
+        alpaka::Vec<std::size_t, 3u>{0u, std::size_t{1u} << 32u, std::size_t{1u} << 32u},
+        alpaka::Vec<std::size_t, 3u>{sizeof(int), sizeof(int), sizeof(int)}};
+    CHECK_THROWS_AS(
+        alpaka::sort::onHost::sortAlong(queue, alpaka::exec::cpuSerial, hugeSliceCount, alpaka::sort::Axis<0>{}),
         std::invalid_argument);
 }
 

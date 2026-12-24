@@ -32,6 +32,14 @@
 #    endif
 #endif
 
+// In a mixed CUDA+OMP build the single Thrust target selects THRUST_DEVICE_SYSTEM=CUDA; a host C++ translation
+// unit that asks for cpuOmpBlocks receives an actionable diagnostic instead of pulling in CUDA Thrust headers.
+#if defined(ALPAKAV_SORT_THRUST_CUDA) && ALPAKAV_SORT_THRUST_CUDA && !(defined(ALPAKA_LANG_CUDA) && ALPAKA_LANG_CUDA)
+#    define ALPAKAV_SORT_HOST_OMP_MIXED_CUDA_TU 1
+#else
+#    define ALPAKAV_SORT_HOST_OMP_MIXED_CUDA_TU 0
+#endif
+
 namespace alpaka::sort::internal
 {
     /** Backend tag for the standard-library serial CPU backend. */
@@ -48,6 +56,21 @@ namespace alpaka::sort::internal
     struct ThrustTbbBackendTag
     {
     };
+
+    /** Actionable diagnostic for a CpuOmpBlocks call that cannot reach the Thrust/OpenMP backend. */
+    [[nodiscard]] inline std::string hostOmpUnavailableMessage()
+    {
+#if ALPAKAV_SORT_HOST_OMP_MIXED_CUDA_TU
+        return "alpaka::sort: executor 'CpuOmpBlocks' requires the Thrust/OpenMP sorting backend. This build enables "
+               "alpakaV_SORT_THRUST_CUDA with alpakaV_SORT_THRUST_OMP and uses THRUST_DEVICE_SYSTEM=CUDA, so the call "
+               "must be compiled in a CUDA translation unit; compile this host translation unit as CUDA or call from "
+               "a CUDA source file.";
+#else
+        return "alpaka::sort: executor 'CpuOmpBlocks' requires the Thrust/OpenMP sorting backend, but alpakaVendor "
+               "was "
+               "built without alpakaV_SORT_THRUST_OMP. Reconfigure with -DalpakaV_SORT_THRUST_OMP=ON.";
+#endif
+    }
 
     template<>
     struct BackendTraits<StdSerialBackendTag>
@@ -1592,9 +1615,7 @@ namespace alpaka::sort::internal
         (void) descriptor;
         (void) stability;
         (void) compare;
-        throw std::invalid_argument(
-            "alpaka::sort: executor 'CpuOmpBlocks' requires the Thrust/OpenMP sorting backend, but alpakaVendor was "
-            "built without alpakaV_SORT_THRUST_OMP. Reconfigure with -DalpakaV_SORT_THRUST_OMP=ON.");
+        throw std::invalid_argument(hostOmpUnavailableMessage());
 #endif
     }
 
@@ -1642,9 +1663,7 @@ namespace alpaka::sort::internal
         (void) descriptor;
         (void) stability;
         (void) compare;
-        throw std::invalid_argument(
-            "alpaka::sort: executor 'CpuOmpBlocks' requires the Thrust/OpenMP sorting backend, but alpakaVendor was "
-            "built without alpakaV_SORT_THRUST_OMP. Reconfigure with -DalpakaV_SORT_THRUST_OMP=ON.");
+        throw std::invalid_argument(hostOmpUnavailableMessage());
 #endif
     }
 
@@ -1692,9 +1711,7 @@ namespace alpaka::sort::internal
         (void) descriptor;
         (void) stability;
         (void) compare;
-        throw std::invalid_argument(
-            "alpaka::sort: executor 'CpuOmpBlocks' requires the Thrust/OpenMP sorting backend, but alpakaVendor was "
-            "built without alpakaV_SORT_THRUST_OMP. Reconfigure with -DalpakaV_SORT_THRUST_OMP=ON.");
+        throw std::invalid_argument(hostOmpUnavailableMessage());
 #endif
     }
 

@@ -139,6 +139,26 @@ namespace alpaka::sort::internal
         bool sliceContiguous = false;
     };
 
+    /** Validate the product of all non-axis extents with checked arithmetic before slice planning. */
+    template<unsigned T_Axis, typename T_Descriptor>
+    [[nodiscard]] inline std::size_t checkedSliceCount(
+        T_Descriptor const& descriptor,
+        char const* opName,
+        char const* operandName) requires(T_Axis < T_Descriptor::rank)
+    {
+        std::string const what = std::string{operandName} + " slice count along axis " + toText(T_Axis);
+        std::uint64_t result = 1u;
+        for(std::size_t axis = 0u; axis < T_Descriptor::rank; ++axis)
+        {
+            if(axis != T_Axis)
+                result
+                    = checkedMul(result, static_cast<std::uint64_t>(descriptor.extents[axis]), opName, what.c_str());
+        }
+        if(result > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+            fail(opName, what + " overflows size_t.");
+        return static_cast<std::size_t>(result);
+    }
+
     template<unsigned T_Axis, typename T_Descriptor>
     [[nodiscard]] ALPAKA_FN_HOST_ACC constexpr SliceGeometry sliceGeometry(T_Descriptor const& descriptor) noexcept
         requires(T_Axis < T_Descriptor::rank)
@@ -254,10 +274,19 @@ namespace alpaka::sort::internal
             }
             else
             {
-                std::uint64_t stride64 = pitch64 / static_cast<std::uint64_t>(sizeof(Element));
+                std::uint64_t const stride64 = pitch64 / static_cast<std::uint64_t>(sizeof(Element));
                 if(stride64 > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
                     fail(opName, operand + " pitch arithmetic overflows size_t.");
-                strides[axis] = extents[axis] <= 1u ? 0u : static_cast<std::size_t>(stride64);
+                if(extents[axis] <= 1u)
+                {
+                    strides[axis] = 0u;
+                }
+                else
+                {
+                    std::string const what = operand + " element stride on axis " + toText(axis);
+                    (void) checkedToDifference(stride64, opName, what.c_str());
+                    strides[axis] = static_cast<std::size_t>(stride64);
+                }
             }
         }
 
@@ -307,8 +336,11 @@ namespace alpaka::sort::internal
                 fail(opName, operand + " data pointer is not aligned to " + toText(alignment) + " bytes.");
             std::string const countWhat = operand + " element count";
             (void) checkedToDifference(count64, opName, countWhat.c_str());
+            std::string const offsetWhat = operand + " element offset";
+            (void) checkedToDifference(fasterSpan, opName, offsetWhat.c_str());
             std::string const spanWhat = operand + " byte span";
             std::uint64_t const spanElements = checkedAdd(1u, fasterSpan, opName, spanWhat.c_str());
+            (void) checkedToDifference(spanElements, opName, offsetWhat.c_str());
             std::uint64_t const spanBytes64
                 = checkedMul(spanElements, static_cast<std::uint64_t>(sizeof(Element)), opName, spanWhat.c_str());
             if(spanBytes64 > static_cast<std::uint64_t>(std::numeric_limits<std::uintptr_t>::max()))

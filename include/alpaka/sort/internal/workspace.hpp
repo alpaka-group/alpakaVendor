@@ -58,6 +58,23 @@ namespace alpaka::sort::internal
         std::size_t m_bytes = 0u;
         std::function<void()> m_keepAlive;
 
+        /** Allocate the workspace storage for a queue API.
+         *
+         * Host, CUDA and oneAPI use the deferred queue allocator so scratch memory is stream ordered. ROCm 7.2.0
+         * on gfx1100 rejects hipMallocAsync with hipErrorOutOfMemory even when memory is available, so HIP uses the
+         * synchronous device allocator and relies on keepAlive() to release it only after the queue passed the
+         * sorting work. The public queue semantics do not change: no device synchronize is issued.
+         */
+        template<typename T_Element, typename T_Queue>
+        [[nodiscard]] static auto allocateBuffer(T_Queue const& queue, std::size_t count)
+        {
+            using QueueApi = std::remove_cvref_t<decltype(alpaka::getApi(queue))>;
+            if constexpr(std::same_as<QueueApi, alpaka::api::Hip>)
+                return alpaka::onHost::alloc<T_Element>(queue.getDevice(), alpaka::Vec<std::size_t, 1u>{count});
+            else
+                return alpaka::onHost::allocDeferred<T_Element>(queue, alpaka::Vec<std::size_t, 1u>{count});
+        }
+
     public:
         Workspace() = default;
 
@@ -76,7 +93,7 @@ namespace alpaka::sort::internal
                 fail(opName, std::string{purpose} + " workspace size overflows size_t.");
             std::size_t const bytes = count * sizeof(Element);
 
-            auto buffer = alpaka::onHost::allocDeferred<Element>(queue, alpaka::Vec<std::size_t, 1u>{count});
+            auto buffer = allocateBuffer<Element>(queue, count);
             auto holder = std::make_shared<Holder<decltype(buffer)>>(std::move(buffer));
 
             Workspace workspace{};

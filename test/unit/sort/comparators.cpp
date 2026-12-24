@@ -23,6 +23,25 @@ namespace
             return offset + a < offset + b;
         }
     };
+
+    struct NoexceptLessThrowingGreater
+    {
+        bool operator<(NoexceptLessThrowingGreater const&) const noexcept
+        {
+            return true;
+        }
+
+        bool operator>(NoexceptLessThrowingGreater const&) const
+        {
+            return false;
+        }
+    };
+
+    static_assert(
+        noexcept(alpaka::sort::Greater{}(
+            std::declval<NoexceptLessThrowingGreater const&>(),
+            std::declval<NoexceptLessThrowingGreater const&>()))
+        == false);
 } // namespace
 
 TEST_CASE("sort default less and greater comparators", "[unit][sort][sort-serial]")

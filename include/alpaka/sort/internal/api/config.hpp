@@ -8,7 +8,11 @@
 // Vendor sort backend availability. This header never includes a vendor header; it only derives availability from
 // the CMake-provided option definitions, the active language mode and header presence.
 
-#if defined(ALPAKAV_SORT_THRUST_OMP) && ALPAKAV_SORT_THRUST_OMP && __has_include(<thrust/sort.h>)
+// Mixed CUDA+OMP builds configure one Thrust target with THRUST_DEVICE_SYSTEM=CUDA. Only CUDA translation units
+// may include those headers; host C++ translation units must not pull the device-system Thrust headers in.
+#if defined(ALPAKAV_SORT_THRUST_OMP) && ALPAKAV_SORT_THRUST_OMP && __has_include(<thrust/sort.h>)                 \
+    && ( !(defined(ALPAKAV_SORT_THRUST_CUDA) && ALPAKAV_SORT_THRUST_CUDA)                                         \
+         || (defined(ALPAKA_LANG_CUDA) && ALPAKA_LANG_CUDA) )
 #    define ALPAKAV_HAS_SORT_THRUST_OMP 1
 #else
 #    define ALPAKAV_HAS_SORT_THRUST_OMP 0
