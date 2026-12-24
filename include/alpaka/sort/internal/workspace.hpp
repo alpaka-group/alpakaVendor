@@ -7,11 +7,13 @@
 
 #include <alpaka/alpaka.hpp>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -37,10 +39,7 @@ namespace alpaka::sort::internal
             HolderBase(HolderBase const&) = delete;
             HolderBase& operator=(HolderBase const&) = delete;
 
-            virtual ~HolderBase()
-            {
-                testing::noteWorkspaceDeallocation();
-            }
+            virtual ~HolderBase() = default;
         };
 
         template<typename T_Buffer>
@@ -101,14 +100,26 @@ namespace alpaka::sort::internal
             workspace.m_ptr = static_cast<void*>(holder->buffer.data());
             workspace.m_bytes = bytes;
 
-            // Keep a copy of the buffer and queue so the deferred release marker is enqueued strictly after the
-            // sorting work on the same queue.
+            // Keep a copy of the buffer and queue so the deferred release task is enqueued strictly after the
+            // sorting work on the same queue. The task destroys its buffer copy at that queue point (triggering the
+            // deferred allocator deleter) and only then counts the deallocation, instead of counting the holder
+            // destructor which runs as soon as the caller drops its workspace handle.
             auto keepAliveBuffer = holder->buffer;
             T_Queue queueCopy = queue;
-            workspace.m_keepAlive = [keepAliveBuffer, queueCopy]() mutable
+            auto releaseNoted = std::make_shared<std::atomic<bool>>(false);
+            workspace.m_keepAlive = [keepAliveBuffer, queueCopy, releaseNoted]() mutable
             {
+                if(releaseNoted->exchange(true, std::memory_order_acq_rel))
+                    return;
                 auto queueRef = queueCopy;
-                keepAliveBuffer.keepAlive(queueRef);
+                std::optional<decltype(keepAliveBuffer)> deferredBuffer{std::in_place, keepAliveBuffer};
+                queueRef.enqueueHostFnDeferred(
+                    [deferredBuffer = std::move(deferredBuffer), releaseNoted]() mutable
+                    {
+                        deferredBuffer.reset();
+                        (void) releaseNoted;
+                        testing::noteWorkspaceDeallocation();
+                    });
             };
 
             testing::noteWorkspaceAllocation(static_cast<std::uint64_t>(bytes));

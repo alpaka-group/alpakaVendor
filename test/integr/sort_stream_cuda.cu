@@ -6,10 +6,12 @@
 #include <alpaka/sort/internal/testing.hpp>
 
 #include <algorithm>
+#include <alpakaTest/sortDeviceGate.hpp>
 #include <alpakaTest/sortHelpers.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <type_traits>
 #include <vector>
 
 #if !defined(ALPAKA_LANG_CUDA) || !ALPAKA_LANG_CUDA
@@ -45,8 +47,7 @@ TEST_CASE("sort gpuCuda non-default stream queued producer consumer ordering", "
 {
     using Vec1 = alpaka::Vec<std::size_t, 1u>;
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
-    if(!selector.isAvailable())
-        SKIP("No CUDA device available");
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
     auto device = selector.makeDevice(0);
     auto hostDevice = alpaka::onHost::makeHostDevice();
 
@@ -84,6 +85,7 @@ TEST_CASE("sort gpuCuda non-default stream queued producer consumer ordering", "
         CHECK(keys == expected);
         REQUIRE(!recorder.records.empty());
         CHECK(recorder.records.back().backend == alpaka::sort::internal::testing::Backend::thrustCuda);
+        CHECK(recorder.records.back().nativeHandle == reinterpret_cast<std::uintptr_t>(nativeStream));
     };
 
     auto nonBlocking = device.makeQueue();
@@ -97,8 +99,7 @@ TEST_CASE("sort gpuCuda independent queues and repeated pack scatter", "[integr]
     using Vec1 = alpaka::Vec<std::size_t, 1u>;
     using Vec2 = alpaka::Vec<std::size_t, 2u>;
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
-    if(!selector.isAvailable())
-        SKIP("No CUDA device available");
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
     auto device = selector.makeDevice(0);
     auto hostDevice = alpaka::onHost::makeHostDevice();
     auto queueA = device.makeQueue();
@@ -162,4 +163,53 @@ TEST_CASE("sort gpuCuda independent queues and repeated pack scatter", "[integr]
         std::sort(refreshed.begin(), refreshed.end());
         CHECK(readLogical(hostViewA) == refreshed);
     }
+}
+
+
+TEST_CASE("sort gpuCuda two non-default streams use their own stream", "[integr][sort][sort-cuda][sort-queue]")
+{
+    using Vec1 = alpaka::Vec<std::size_t, 1u>;
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
+    auto device = selector.makeDevice(0);
+    auto hostDevice = alpaka::onHost::makeHostDevice();
+    auto queueA = device.makeQueue();
+    auto queueB = device.makeQueue();
+    auto streamA = queueA.getNativeHandle();
+    auto streamB = queueB.getNativeHandle();
+    using NativeStream = std::remove_cvref_t<decltype(streamA)>;
+    CHECK(streamA != NativeStream{});
+    CHECK(streamB != NativeStream{});
+    CHECK(streamA != streamB);
+
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+
+    std::vector<int> valuesA{9, 2, 7, 4, 8, 3};
+    std::vector<int> valuesB{5, 1, 4, 2, 3};
+    auto expectedA = sortedCopy(valuesA, std::less<int>{});
+    auto expectedB = sortedCopy(valuesB, std::less<int>{});
+    auto bufferA = alpaka::onHost::alloc<int>(device, Vec1{valuesA.size()});
+    auto bufferB = alpaka::onHost::alloc<int>(device, Vec1{valuesB.size()});
+    auto storageA = alpaka::makeView(bufferA);
+    auto storageB = alpaka::makeView(bufferB);
+    auto hostViewA = alpaka::makeView(hostDevice, valuesA.data(), Vec1{valuesA.size()});
+    auto hostViewB = alpaka::makeView(hostDevice, valuesB.data(), Vec1{valuesB.size()});
+    alpaka::onHost::memcpy(queueA, storageA, hostViewA);
+    alpaka::onHost::memcpy(queueB, storageB, hostViewB);
+    alpaka::sort::onHost::sort(queueA, alpaka::exec::gpuCuda, storageA);
+    alpaka::sort::onHost::sort(queueB, alpaka::exec::gpuCuda, storageB);
+    alpaka::onHost::memcpy(queueA, hostViewA, storageA);
+    alpaka::onHost::memcpy(queueB, hostViewB, storageB);
+    alpaka::onHost::wait(queueA);
+    alpaka::onHost::wait(queueB);
+    CHECK(valuesA == expectedA);
+    CHECK(valuesB == expectedB);
+
+    REQUIRE(recorder.records.size() == 2u);
+    CHECK(recorder.records[0].nativeHandle == reinterpret_cast<std::uintptr_t>(streamA));
+    CHECK(recorder.records[1].nativeHandle == reinterpret_cast<std::uintptr_t>(streamB));
+    CHECK(recorder.records[0].nativeHandle != recorder.records[1].nativeHandle);
+    Recorder::active() = nullptr;
 }

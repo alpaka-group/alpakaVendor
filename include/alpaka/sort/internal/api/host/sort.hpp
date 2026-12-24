@@ -563,9 +563,19 @@ namespace alpaka::sort::internal::host_thrust
     {
         using Compare = std::remove_cv_t<T_Compare>;
         if constexpr(std::same_as<Compare, alpaka::sort::Less>)
-            return thrust::less<T_Key>{};
+        {
+            if constexpr(std::is_floating_point_v<T_Key>)
+                return NativeLess<T_Key>{};
+            else
+                return thrust::less<T_Key>{};
+        }
         else if constexpr(std::same_as<Compare, alpaka::sort::Greater>)
-            return thrust::greater<T_Key>{};
+        {
+            if constexpr(std::is_floating_point_v<T_Key>)
+                return NativeGreater<T_Key>{};
+            else
+                return thrust::greater<T_Key>{};
+        }
         else
             return compare;
     }

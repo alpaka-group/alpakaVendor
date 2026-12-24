@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <type_traits>
 
 namespace alpaka::sort::internal::testing
 {
@@ -86,7 +87,25 @@ namespace alpaka::sort::internal::testing
         bool valuesContiguous = false;
         std::size_t elements = 0;
         std::size_t sliceCount = 0;
+        /** Native stream/queue token selected for the dispatch (0 when the backend has no stream handle).
+         *
+         * CUDA and HIP record the stream handle value. The OneApi backend records the alpaka queue handle address
+         * because sycl::queue is a value handle without a portable unique identity.
+         */
+        std::uintptr_t nativeHandle = 0;
     };
+
+    /** Convert a backend native handle (pointer or integral) to a comparable integer token. */
+    template<typename T>
+    [[nodiscard]] inline std::uintptr_t nativeHandleToken(T const& handle) noexcept
+    {
+        if constexpr(std::is_pointer_v<T>)
+            return reinterpret_cast<std::uintptr_t>(handle);
+        else if constexpr(std::is_integral_v<T>)
+            return static_cast<std::uintptr_t>(handle);
+        else
+            return 0u;
+    }
 
     using Observer = void (*)(DispatchRecord const&);
 
@@ -157,7 +176,11 @@ namespace alpaka::sort::internal::testing
         ScopedPathOverride& operator=(ScopedPathOverride const&) = delete;
     };
 
-    /** Workspace allocation statistics for lifetime tests. */
+    /** Workspace allocation statistics for lifetime tests.
+     *
+     * ``allocations`` counts workspace allocations on the caller thread. ``deallocations`` counts the deferred
+     * release point reached on the queue after the sorting work, not the earlier destruction of the caller handle.
+     */
     struct WorkspaceStats
     {
         std::atomic<std::uint64_t> allocations{0};

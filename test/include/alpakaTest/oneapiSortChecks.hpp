@@ -363,4 +363,99 @@ namespace alpakaVendor::test::sort
             CHECK((indicesNow == std::vector<std::uint32_t>{0u, 0u}));
         }
     }
+
+    /** Two oneDPL queues with disjoint padded buffers allocate independent workspaces and preserve padding. */
+    template<typename T_Device>
+    void runOneApiTwoQueueDisjointScratch(T_Device& device, char const* expectedDeviceKind)
+    {
+        using Vec1 = alpaka::Vec<std::size_t, 1u>;
+        using Vec2 = alpaka::Vec<std::size_t, 2u>;
+        using Family = alpaka::sort::internal::testing::Family;
+        using Path = alpaka::sort::internal::testing::Path;
+
+        auto hostDevice = alpaka::onHost::makeHostDevice();
+        auto queueA = device.makeQueue();
+        auto queueB = device.makeQueue();
+
+        constexpr std::size_t rows = 4u;
+        constexpr std::size_t cols = 5u;
+        constexpr std::size_t rowPitch = 7u;
+        constexpr std::size_t storageSize = rows * rowPitch;
+        constexpr int Sentinel = static_cast<int>(0xA5A5'A5A5u);
+        std::vector<int> hostStorageA(storageSize, Sentinel);
+        std::vector<int> hostStorageB(storageSize, Sentinel);
+        std::vector<int> const originalA{9, 2, 7, 4, 1, 8, 3, 6, 5, 0, 11, 10, 13, 12, 15, 14, 17, 16, 19, 18};
+        std::vector<int> const originalB{20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
+        auto hostPaddedA = alpaka::makeView(
+            hostDevice,
+            hostStorageA.data(),
+            Vec2{rows, cols},
+            Vec2{rowPitch * sizeof(int), sizeof(int)});
+        auto hostPaddedB = alpaka::makeView(
+            hostDevice,
+            hostStorageB.data(),
+            Vec2{rows, cols},
+            Vec2{rowPitch * sizeof(int), sizeof(int)});
+        writeLogical(hostPaddedA, originalA);
+        writeLogical(hostPaddedB, originalB);
+        auto snapshotA = snapshotBytes(hostPaddedA, storageSize * sizeof(int));
+        auto snapshotB = snapshotBytes(hostPaddedB, storageSize * sizeof(int));
+
+        auto deviceBufferA = alpaka::onHost::alloc<int>(device, Vec1{storageSize});
+        auto deviceBufferB = alpaka::onHost::alloc<int>(device, Vec1{storageSize});
+        auto deviceStorageA = alpaka::makeView(deviceBufferA);
+        auto deviceStorageB = alpaka::makeView(deviceBufferB);
+        auto hostStorageViewA = alpaka::makeView(hostDevice, hostStorageA.data(), Vec1{storageSize});
+        auto hostStorageViewB = alpaka::makeView(hostDevice, hostStorageB.data(), Vec1{storageSize});
+        auto devicePaddedA = alpaka::makeView(
+            device,
+            deviceBufferA.data(),
+            Vec2{rows, cols},
+            Vec2{rowPitch * sizeof(int), sizeof(int)});
+        auto devicePaddedB = alpaka::makeView(
+            device,
+            deviceBufferB.data(),
+            Vec2{rows, cols},
+            Vec2{rowPitch * sizeof(int), sizeof(int)});
+
+        OneApiRecorder recorder;
+        OneApiRecorder::active() = &recorder;
+        {
+            alpaka::sort::internal::testing::ScopedObserver observer{&OneApiRecorder::observe};
+            alpaka::sort::internal::testing::resetWorkspaceStats();
+            {
+                alpaka::sort::internal::testing::ScopedPathOverride force{
+                    alpaka::sort::internal::testing::PathOverride::forcePacking};
+                alpaka::onHost::memcpy(queueA, deviceStorageA, hostStorageViewA);
+                alpaka::sort::onHost::sortAll(queueA, alpaka::exec::oneApi, devicePaddedA);
+                alpaka::onHost::memcpy(queueB, deviceStorageB, hostStorageViewB);
+                alpaka::sort::onHost::sortAll(queueB, alpaka::exec::oneApi, devicePaddedB);
+                CHECK(alpaka::sort::internal::testing::workspaceStats().allocations.load() >= 2u);
+            }
+            alpaka::onHost::memcpy(queueA, hostStorageViewA, deviceStorageA);
+            alpaka::onHost::memcpy(queueB, hostStorageViewB, deviceStorageB);
+            alpaka::onHost::wait(queueA);
+            alpaka::onHost::wait(queueB);
+        }
+        OneApiRecorder::active() = nullptr;
+        REQUIRE(recorder.records.size() == 2u);
+        for(auto const& record : recorder.records)
+        {
+            CHECK(record.backend == alpaka::sort::internal::testing::Backend::oneDplDevice);
+            CHECK(record.executor == "OneApi");
+            CHECK(record.deviceKind == std::string_view{expectedDeviceKind});
+            CHECK(record.family == Family::sort);
+            CHECK(record.path == Path::packed);
+        }
+        CHECK(recorder.records[0].nativeHandle == reinterpret_cast<std::uintptr_t>(queueA.get()));
+        CHECK(recorder.records[1].nativeHandle == reinterpret_cast<std::uintptr_t>(queueB.get()));
+        CHECK(recorder.records[0].nativeHandle != recorder.records[1].nativeHandle);
+        waitForWorkspaceBalance();
+        auto const& stats = alpaka::sort::internal::testing::workspaceStats();
+        CHECK(stats.allocations.load() == stats.deallocations.load());
+        CHECK(readLogical(hostPaddedA) == sortedCopy(originalA, std::less<int>{}));
+        CHECK(readLogical(hostPaddedB) == sortedCopy(originalB, std::less<int>{}));
+        checkPaddingUntouched(hostPaddedA, hostStorageA.data(), storageSize * sizeof(int), snapshotA);
+        checkPaddingUntouched(hostPaddedB, hostStorageB.data(), storageSize * sizeof(int), snapshotB);
+    }
 } // namespace alpakaVendor::test::sort

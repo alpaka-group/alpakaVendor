@@ -31,6 +31,12 @@ function(alpakaV_apply_device_definitions target_name)
     endif()
 endfunction()
 
+function(alpakav_apply_sort_test_options test_target_name)
+    if(alpakaV_SORT AND alpakaV_SORT_REQUIRE_DEVICES)
+        target_compile_definitions(${test_target_name} PRIVATE ALPAKAV_SORT_REQUIRE_DEVICES=1)
+    endif()
+endfunction()
+
 function(alpakaV_configure_test_target test_target_name source_file)
     add_executable(${test_target_name} ${source_file})
     target_link_libraries(${test_target_name} PRIVATE Catch2::Catch2WithMain alpakaVendor::alpakaVendor alpaka::alpaka)
@@ -57,6 +63,7 @@ function(alpakaV_configure_test_target test_target_name source_file)
         target_link_libraries(${test_target_name} PRIVATE alpaka::oneapi)
     endif()
     alpakav_apply_device_definitions(${test_target_name})
+    alpakav_apply_sort_test_options(${test_target_name})
     # ThreadSanitizer needs low ASLR entropy. A CI job container cannot change the host
     # `/proc/sys/vm/mmap_rnd_bits`, so disable ASLR per process for the discovery run and every
     # ctest invocation via Catch2's test executor. `setarch -R` only affects this process tree.
@@ -309,6 +316,20 @@ endfunction()
 # unsupported executor/API pair, 1D alias with ND view, invalid comparator). Each target is EXCLUDE_FROM_ALL;
 # the CTest entry builds it and expects failure via WILL_FAIL.
 function(alpakaV_add_sort_negative_compile_tests)
+    # Expected diagnostic substrings prove each negative target fails for its intended contract. Targets without an
+    # entry only require a compilation failure (constraint-based cases where overload diagnostics are compiler
+    # specific).
+    set(sort_negative_expect_unsupported_executor_api "executor is not supported on this queue API/device kind")
+    set(sort_negative_expect_const_output "sortAll requires a writable view")
+    set(sort_negative_expect_const_indices "argsort requires writable indices")
+    set(sort_negative_expect_const_pair_outputs "sortByKey requires writable keys and values")
+    set(sort_negative_expect_nontrivial_element "requires trivially copyable element types")
+    set(sort_negative_expect_rank_mismatch "keys and values views must have the same rank")
+    set(sort_negative_expect_rank_mismatch_argsort "keys and indices views must have the same rank")
+    set(sort_negative_expect_bool_indices "non-bool integral element type")
+    set(sort_negative_expect_non_integral_indices "non-bool integral element type")
+    set(sort_negative_expect_one_d_alias_nd "requires a one-dimensional view")
+    set(checker "${CMAKE_CURRENT_SOURCE_DIR}/negativeSort/negative_compile_check.cmake")
     file(GLOB sort_negative_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/negativeSort/*.cpp")
     foreach(source_file ${sort_negative_sources})
         get_filename_component(case_name "${source_file}" NAME_WE)
@@ -321,11 +342,14 @@ function(alpakaV_add_sort_negative_compile_tests)
         )
         alpakav_apply_device_definitions(${test_target_name})
         alpaka_finalize(${test_target_name})
+        set(expected_diagnostic "${sort_negative_expect_${case_name}}")
         add_test(
             NAME sort_negative_compile_${case_name}
-            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${test_target_name} --config $<CONFIG>
+            COMMAND
+                ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DTARGET=${test_target_name}
+                -DEXPECTED=${expected_diagnostic} -DCONFIG=$<CONFIG> -P "${checker}"
         )
-        set_tests_properties(sort_negative_compile_${case_name} PROPERTIES WILL_FAIL TRUE LABELS "sort;sort-layout")
+        set_tests_properties(sort_negative_compile_${case_name} PROPERTIES LABELS "sort;sort-layout")
     endforeach()
 endfunction()
 

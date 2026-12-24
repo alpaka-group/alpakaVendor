@@ -6,6 +6,7 @@
 #include <alpaka/sort/internal/testing.hpp>
 
 #include <algorithm>
+#include <alpakaTest/sortBackendMatrix.hpp>
 #include <alpakaTest/sortHelpers.hpp>
 #include <concepts>
 #include <cstddef>
@@ -87,7 +88,9 @@ namespace
     }
 } // namespace
 
-TEST_CASE("sort explicit cpuOmpBlocks selects the Thrust OpenMP backend for all families", "[unit][sort][sort-omp]")
+TEST_CASE(
+    "sort explicit cpuOmpBlocks selects the Thrust OpenMP backend for all families",
+    "[unit][sort][sort-omp][sort-layout]")
 {
     using namespace alpaka::sort::internal;
     static_assert(BackendTraits<ThrustOmpBackendTag>::supportsCustomIterators);
@@ -559,4 +562,88 @@ TEST_CASE(
     CHECK(recorder.records[0].executor == "CpuSerial");
     CHECK((values == std::vector<int>{1, 2, 3}));
     Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort cpuOmpBlocks backend matrix sizes and distributions", "[unit][sort][sort-omp]")
+{
+    auto device = alpaka::onHost::makeHostDevice();
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendMatrixSizesAndDistributions(device, queue, alpaka::exec::cpuOmpBlocks);
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::thrustOmp);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort cpuOmpBlocks backend matrix types and comparators", "[unit][sort][sort-omp]")
+{
+    auto device = alpaka::onHost::makeHostDevice();
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendMatrixTypesAndComparators(device, queue, alpaka::exec::cpuOmpBlocks, true);
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::thrustOmp);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort cpuOmpBlocks backend matrix along layouts and pitches", "[unit][sort][sort-omp][sort-layout]")
+{
+    auto device = alpaka::onHost::makeHostDevice();
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendMatrixAlongAndLayouts(device, queue, alpaka::exec::cpuOmpBlocks, true, false);
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::thrustOmp);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort cpuOmpBlocks omitted executor and anyExecutor resolution", "[unit][sort][sort-omp]")
+{
+    auto device = alpaka::onHost::makeHostDevice();
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendOmittedAndAnyExecutor(
+            device,
+            queue,
+            alpaka::exec::cpuOmpBlocks,
+            [&]() { CHECK(recorder.records.back().backend == alpaka::sort::internal::testing::Backend::thrustOmp); });
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::thrustOmp);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort cpuOmpBlocks comparator lifetime and signed zero stability", "[unit][sort][sort-omp]")
+{
+    auto device = alpaka::onHost::makeHostDevice();
+    auto queue = device.makeQueue();
+    runBackendComparatorLifetimeAndSignedZero(device, queue, alpaka::exec::cpuOmpBlocks);
+}
+
+TEST_CASE("sort cpuOmpBlocks queued fill copy sort consumer ordering", "[unit][sort][sort-omp][sort-queue]")
+{
+    auto device = alpaka::onHost::makeHostDevice();
+    auto nonBlocking = device.makeQueue();
+    runBackendQueueOrdering(device, nonBlocking, alpaka::exec::cpuOmpBlocks);
+    auto blocking = device.makeQueue(alpaka::queueKind::blocking);
+    runBackendQueueOrdering(device, blocking, alpaka::exec::cpuOmpBlocks);
 }

@@ -82,9 +82,19 @@ namespace alpaka::sort::internal::thrust_device
     {
         using Compare = std::remove_cv_t<T_Compare>;
         if constexpr(std::same_as<Compare, alpaka::sort::Less>)
-            return thrust::less<T_Key>{};
+        {
+            if constexpr(std::is_floating_point_v<T_Key>)
+                return NativeLess<T_Key>{};
+            else
+                return thrust::less<T_Key>{};
+        }
         else if constexpr(std::same_as<Compare, alpaka::sort::Greater>)
-            return thrust::greater<T_Key>{};
+        {
+            if constexpr(std::is_floating_point_v<T_Key>)
+                return NativeGreater<T_Key>{};
+            else
+                return thrust::greater<T_Key>{};
+        }
         else
             return compare;
     }
@@ -541,6 +551,7 @@ namespace alpaka::sort::internal
     {
         using Traits = BackendTraits<T_BackendTag>;
         using Info = ThrustGpuBackendInfo<T_BackendTag>;
+        std::uintptr_t const nativeHandle = testing::nativeHandleToken(queue.getNativeHandle());
         testing::Family const family
             = stability == Stability::stable ? testing::Family::stableSort : testing::Family::sort;
         testing::Path path{};
@@ -616,7 +627,8 @@ namespace alpaka::sort::internal
                 .keysContiguous = descriptor.contiguous,
                 .valuesContiguous = true,
                 .elements = descriptor.count,
-                .sliceCount = sliceCount});
+                .sliceCount = sliceCount,
+                .nativeHandle = nativeHandle});
 
         using Key = typename T_Descriptor::element_type;
         char const* const opName = testing::familyOperationName(family);
@@ -670,6 +682,7 @@ namespace alpaka::sort::internal
     {
         using Traits = BackendTraits<T_BackendTag>;
         using Info = ThrustGpuBackendInfo<T_BackendTag>;
+        std::uintptr_t const nativeHandle = testing::nativeHandleToken(queue.getNativeHandle());
         testing::Family const family
             = stability == Stability::stable ? testing::Family::stableSortByKey : testing::Family::sortByKey;
         testing::Path path{};
@@ -734,7 +747,8 @@ namespace alpaka::sort::internal
                 .keysContiguous = descriptor.keys.contiguous,
                 .valuesContiguous = descriptor.values.contiguous,
                 .elements = descriptor.keys.count,
-                .sliceCount = sliceCount});
+                .sliceCount = sliceCount,
+                .nativeHandle = nativeHandle});
 
         using Key = typename T_KeyDesc::element_type;
         using Value = typename T_ValueDesc::element_type;
@@ -799,6 +813,7 @@ namespace alpaka::sort::internal
     {
         using Traits = BackendTraits<T_BackendTag>;
         using Info = ThrustGpuBackendInfo<T_BackendTag>;
+        std::uintptr_t const nativeHandle = testing::nativeHandleToken(queue.getNativeHandle());
         testing::Family const family
             = stability == Stability::stable ? testing::Family::stableArgsort : testing::Family::argsort;
         testing::Path path{};
@@ -825,7 +840,8 @@ namespace alpaka::sort::internal
                         .keysContiguous = descriptor.keys.contiguous,
                         .valuesContiguous = descriptor.indices.contiguous,
                         .elements = descriptor.keys.count,
-                        .sliceCount = sliceCount});
+                        .sliceCount = sliceCount,
+                        .nativeHandle = nativeHandle});
                 queue.enqueueNativeFn(
                     [indices = descriptor.indices, makePolicy](auto nativeStream)
                     {
@@ -872,7 +888,8 @@ namespace alpaka::sort::internal
                         .keysContiguous = descriptor.keys.contiguous,
                         .valuesContiguous = descriptor.indices.contiguous,
                         .elements = descriptor.keys.count,
-                        .sliceCount = 1u});
+                        .sliceCount = 1u,
+                        .nativeHandle = nativeHandle});
                 queue.enqueueNativeFn(
                     [indices = descriptor.indices, makePolicy](auto nativeStream)
                     {
@@ -913,7 +930,8 @@ namespace alpaka::sort::internal
                 .keysContiguous = descriptor.keys.contiguous,
                 .valuesContiguous = descriptor.indices.contiguous,
                 .elements = descriptor.keys.count,
-                .sliceCount = sliceCount});
+                .sliceCount = sliceCount,
+                .nativeHandle = nativeHandle});
 
         using Key = typename T_KeyDesc::element_type;
         using Index = typename T_IndexDesc::element_type;

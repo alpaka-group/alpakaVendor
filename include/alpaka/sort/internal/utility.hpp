@@ -58,6 +58,29 @@ namespace alpaka::sort::internal
         }
     };
 
+    /** Explicit comparison functors for vendor backends that must not dispatch to a radix fast path.
+     *
+     * Translating the default Less/Greater to thrust::less/thrust::greater lets Thrust select a floating-point
+     * radix fast path on some backends; signed zeros are then ordered by bit pattern instead of being equivalent
+     * under operator<. Using an opaque comparer keeps the comparator semantics required by the public contract.
+     */
+    template<typename T_Key>
+    struct NativeLess
+    {
+        ALPAKA_FN_HOST_ACC constexpr bool operator()(T_Key const& a, T_Key const& b) const
+        {
+            return a < b;
+        }
+    };
+
+    template<typename T_Key>
+    struct NativeGreater
+    {
+        ALPAKA_FN_HOST_ACC constexpr bool operator()(T_Key const& a, T_Key const& b) const
+        {
+            return a > b;
+        }
+    };
 
     /** Device fp64 capability reporting class for a sorting backend. */
     enum class Fp64Support : std::uint8_t

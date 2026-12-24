@@ -6,6 +6,8 @@
 #include <alpaka/sort/internal/testing.hpp>
 
 #include <algorithm>
+#include <alpakaTest/sortBackendMatrix.hpp>
+#include <alpakaTest/sortDeviceGate.hpp>
 #include <alpakaTest/sortHelpers.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -224,7 +226,9 @@ namespace
     }
 } // namespace
 
-TEST_CASE("sort explicit gpuCuda selects the Thrust CUDA backend for all families", "[unit][sort][sort-cuda]")
+TEST_CASE(
+    "sort explicit gpuCuda selects the Thrust CUDA backend for all families",
+    "[unit][sort][sort-cuda][sort-layout]")
 {
     using namespace alpaka::sort::internal;
     static_assert(BackendTraits<ThrustCudaBackendTag>::supportsCustomIterators);
@@ -235,8 +239,7 @@ TEST_CASE("sort explicit gpuCuda selects the Thrust CUDA backend for all familie
     static_assert(BackendTraits<ThrustCudaBackendTag>::fp64Support == Fp64Support::always);
 
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
-    if(!selector.isAvailable())
-        SKIP("No CUDA device available");
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
     auto device = selector.makeDevice(0);
     auto queue = device.makeQueue();
     auto hostDevice = alpaka::onHost::makeHostDevice();
@@ -253,8 +256,7 @@ TEST_CASE("sort gpuCuda layouts padding paths sizes and double", "[unit][sort][s
     using Vec1 = alpaka::Vec<std::size_t, 1u>;
     using Vec2 = alpaka::Vec<std::size_t, 2u>;
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
-    if(!selector.isAvailable())
-        SKIP("No CUDA device available");
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
     auto device = selector.makeDevice(0);
     auto queue = device.makeQueue();
     auto hostDevice = alpaka::onHost::makeHostDevice();
@@ -389,8 +391,7 @@ TEST_CASE("sort gpuCuda layouts padding paths sizes and double", "[unit][sort][s
 TEST_CASE("sort gpuCuda rejects host view API mismatch", "[unit][sort][sort-cuda]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
-    if(!selector.isAvailable())
-        SKIP("No CUDA device available");
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
     auto device = selector.makeDevice(0);
     auto queue = device.makeQueue();
     auto hostDevice = alpaka::onHost::makeHostDevice();
@@ -408,8 +409,7 @@ TEST_CASE("sort mixed gpuCuda and cpuOmpBlocks in one executable", "[unit][sort]
 {
 #if ALPAKAV_HAS_SORT_THRUST_OMP
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
-    if(!selector.isAvailable())
-        SKIP("No CUDA device available");
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
     auto cudaDevice = selector.makeDevice(0);
     auto cudaQueue = cudaDevice.makeQueue();
     auto hostDevice = alpaka::onHost::makeHostDevice();
@@ -452,4 +452,104 @@ TEST_CASE("sort mixed gpuCuda and cpuOmpBlocks in one executable", "[unit][sort]
 #else
     SKIP("mixed CUDA+OMP test requires ALPAKAV_HAS_SORT_THRUST_OMP");
 #endif
+}
+
+
+TEST_CASE("sort gpuCuda backend matrix sizes and distributions", "[unit][sort][sort-cuda]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
+    auto device = selector.makeDevice(0);
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendMatrixSizesAndDistributions(device, queue, alpaka::exec::gpuCuda);
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::thrustCuda);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort gpuCuda backend matrix types and comparators", "[unit][sort][sort-cuda]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
+    auto device = selector.makeDevice(0);
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendMatrixTypesAndComparators(device, queue, alpaka::exec::gpuCuda, true);
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::thrustCuda);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE(
+    "sort gpuCuda backend matrix along layouts and pitches",
+    "[unit][sort][sort-cuda][sort-layout]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
+    auto device = selector.makeDevice(0);
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendMatrixAlongAndLayouts(device, queue, alpaka::exec::gpuCuda, true, true);
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::thrustCuda);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort gpuCuda omitted executor and anyExecutor resolution", "[unit][sort][sort-cuda]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
+    auto device = selector.makeDevice(0);
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendOmittedAndAnyExecutor(
+            device,
+            queue,
+            alpaka::exec::gpuCuda,
+            [&]()
+            { CHECK(recorder.records.back().backend == alpaka::sort::internal::testing::Backend::thrustCuda); });
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::thrustCuda);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort gpuCuda comparator lifetime and signed zero stability", "[unit][sort][sort-cuda]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
+    auto device = selector.makeDevice(0);
+    auto nonBlocking = device.makeQueue();
+    runBackendComparatorLifetimeAndSignedZero(device, nonBlocking, alpaka::exec::gpuCuda);
+}
+
+TEST_CASE("sort gpuCuda queued fill copy sort consumer ordering", "[unit][sort][sort-cuda][sort-queue]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::cuda, alpaka::deviceKind::nvidiaGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_CUDA", "CUDA device");
+    auto device = selector.makeDevice(0);
+    auto nonBlocking = device.makeQueue();
+    runBackendQueueOrdering(device, nonBlocking, alpaka::exec::gpuCuda);
+    auto blocking = device.makeQueue(alpaka::queueKind::blocking);
+    runBackendQueueOrdering(device, blocking, alpaka::exec::gpuCuda);
 }

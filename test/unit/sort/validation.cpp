@@ -18,6 +18,12 @@
 
 using namespace alpakaVendor::test::sort;
 
+#if defined(__NVCC__)
+// nvcc reports helper members of the metadata mocks as #177-D (declared but never referenced) even when marked
+// [[maybe_unused]]; the mocks only exist to exercise the host validation layer.
+#    pragma nv_diag_suppress 177
+#endif
+
 namespace
 {
     /** Minimal zero-dimensional mdspan-like view used to exercise the runtime rank guard. */
@@ -32,12 +38,12 @@ namespace
 
         int* ptr = nullptr;
 
-        static consteval uint32_t dim()
+        static constexpr uint32_t dim()
         {
             return 0u;
         }
 
-        [[maybe_unused]] static consteval alpaka::api::Host getApi()
+        [[maybe_unused]] static constexpr alpaka::api::Host getApi()
         {
             return {};
         }
@@ -113,7 +119,7 @@ namespace
         alpaka::Vec<T_Extent, T_Rank> extents{};
         alpaka::Vec<T_Pitch, T_Rank> pitches{};
 
-        static consteval uint32_t dim()
+        static constexpr uint32_t dim()
         {
             return static_cast<uint32_t>(T_Rank);
         }
@@ -178,7 +184,7 @@ namespace
             return alpaka::Alignment<>{};
         }
 
-        static consteval T_Api getApi()
+        static constexpr T_Api getApi()
         {
             return T_Api{};
         }
@@ -188,12 +194,12 @@ namespace
     /** Minimal queue-like metadata object used to exercise API mismatch validation without a device. */
     struct MockCudaQueue
     {
-        static consteval alpaka::api::Cuda getApi()
+        static constexpr alpaka::api::Cuda getApi()
         {
             return {};
         }
 
-        static consteval alpaka::deviceKind::NvidiaGpu getDeviceKind()
+        static constexpr alpaka::deviceKind::NvidiaGpu getDeviceKind()
         {
             return {};
         }

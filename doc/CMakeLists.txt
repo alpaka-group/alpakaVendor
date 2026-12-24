@@ -15,6 +15,14 @@ foreach(source_file ${DOC_SOURCES})
     if(NOT alpakaV_SORT AND source_name MATCHES "sort")
         continue()
     endif()
+    # Sorting-only documentation builds disable the FFT/BLAS vendor dependencies. Skip the FFT examples without
+    # FFTW and the BLAS tutorial without OpenBLAS so the sorting tutorial and documentation still build.
+    if(NOT alpakaV_DEP_FFTW AND NOT source_name MATCHES "^(tutorial_sort|tutorial_blas)$")
+        continue()
+    endif()
+    if(NOT alpakaV_DEP_OPENBLAS AND source_name MATCHES "^tutorial_blas$")
+        continue()
+    endif()
 
     # Backend-agnostic target - compiles for all enabled backends
     set(target_name "doc_${source_name}")

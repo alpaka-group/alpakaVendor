@@ -8,8 +8,10 @@
 
 #include <algorithm>
 #include <alpakaTest/sortHelpers.hpp>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <thread>
 #include <vector>
 
 using namespace alpakaVendor::test::sort;
@@ -103,26 +105,46 @@ TEST_CASE("sort repeated pack sort scatter keeps padding and balances workspace 
     CHECK(statsAfterArgsort.allocations.load() == statsAfterArgsort.deallocations.load());
 }
 
-TEST_CASE("sort Workspace allocate and keepAlive", "[integr][sort][sort-queue]")
+TEST_CASE("sort Workspace deferred release on nonblocking queue", "[integr][sort][sort-queue]")
 {
     auto device = alpaka::onHost::makeHostDevice();
-    auto queue = device.makeQueue(alpaka::queueKind::blocking);
+    auto queue = device.makeQueue();
     alpaka::sort::internal::testing::resetWorkspaceStats();
-    {
-        auto workspace = alpaka::sort::internal::Workspace::allocate<std::uint32_t>(queue, 32u, "test", "scratch");
-        REQUIRE(static_cast<bool>(workspace));
-        CHECK(workspace.bytes() == 32u * sizeof(std::uint32_t));
-        REQUIRE(workspace.data() != nullptr);
-        auto* typed = workspace.typed<std::uint32_t>();
-        REQUIRE(typed != nullptr);
-        typed[0] = 7u;
-        typed[31] = 9u;
-        CHECK(alpaka::sort::internal::testing::workspaceStats().allocations.load() == 1u);
-        CHECK(alpaka::sort::internal::testing::workspaceStats().bytesRequested.load() == 32u * sizeof(std::uint32_t));
-        workspace.keepAlive();
-        workspace.keepAlive(); // idempotent
-    }
+
+    auto workspace = alpaka::sort::internal::Workspace::allocate<std::uint32_t>(queue, 32u, "test", "scratch");
+    REQUIRE(static_cast<bool>(workspace));
+    CHECK(workspace.bytes() == 32u * sizeof(std::uint32_t));
+    REQUIRE(workspace.data() != nullptr);
+    auto* typed = workspace.typed<std::uint32_t>();
+    REQUIRE(typed != nullptr);
+    typed[0] = 7u;
+    typed[31] = 9u;
+    CHECK(alpaka::sort::internal::testing::workspaceStats().allocations.load() == 1u);
+    CHECK(alpaka::sort::internal::testing::workspaceStats().bytesRequested.load() == 32u * sizeof(std::uint32_t));
+    CHECK(alpaka::sort::internal::testing::workspaceStats().deallocations.load() == 0u);
+
+    // Hold the queue's worker thread at a gate so the deferred release marker cannot run yet. Destroying the
+    // workspace handle must not be counted as the release; only the deferred marker queued by keepAlive may count.
+    std::atomic<bool> gateStarted{false};
+    std::atomic<bool> releaseGate{false};
+    queue.enqueueNativeFn(
+        [&](auto const&)
+        {
+            gateStarted.store(true, std::memory_order_release);
+            while(!releaseGate.load(std::memory_order_acquire))
+                std::this_thread::yield();
+        });
+    while(!gateStarted.load(std::memory_order_acquire))
+        std::this_thread::yield();
+
+    workspace.keepAlive();
+    workspace.keepAlive(); // idempotent: only one deferred release marker is queued
+    workspace = alpaka::sort::internal::Workspace{};
+    CHECK(alpaka::sort::internal::testing::workspaceStats().deallocations.load() == 0u);
+
+    releaseGate.store(true, std::memory_order_release);
     alpaka::onHost::wait(queue);
+    CHECK(alpaka::sort::internal::testing::workspaceStats().allocations.load() == 1u);
     CHECK(alpaka::sort::internal::testing::workspaceStats().deallocations.load() == 1u);
 
     // Empty allocation returns an empty workspace without calling the allocator.
@@ -132,6 +154,7 @@ TEST_CASE("sort Workspace allocate and keepAlive", "[integr][sort][sort-queue]")
     CHECK(empty.bytes() == 0u);
     empty.keepAlive();
     CHECK(alpaka::sort::internal::testing::workspaceStats().allocations.load() == 1u);
+    CHECK(alpaka::sort::internal::testing::workspaceStats().deallocations.load() == 1u);
 }
 
 TEST_CASE("sort independent queues and disjoint buffers", "[integr][sort][sort-queue]")

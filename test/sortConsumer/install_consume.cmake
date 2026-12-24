@@ -34,10 +34,13 @@ foreach(config_file IN LISTS installed_vendor_cmake)
     endif()
 endforeach()
 
-# The pinned alpaka package config is not relocatable: it bakes the configure-time CMAKE_INSTALL_PREFIX and uses
-# ${PROJECT_SOURCE_DIR}/include for a build-interface include path. Rewrite its install-root variables in the
-# temporary prefix and configure the consumer from a temporary source copy with an include directory so the
-# installed alpakaVendor package is exercised against the installed headers.
+# Relocatability workaround and limitation: the pinned alpaka package config is not relocatable, it bakes the
+# configure-time CMAKE_INSTALL_PREFIX and uses ${PROJECT_SOURCE_DIR}/include for a build-interface include path.
+# This test rewrites its install-root variables in the temporary prefix and configures the consumer from a temporary
+# source copy so the installed alpakaVendor package is exercised against installed headers. It is a test-only
+# workaround for the pinned alpaka package and does not prove that an arbitrary repackaged/moved installation works.
+# The consumer executable is also invoked at a fixed single-config path below; multi-config generators are not
+# supported by this test without using $<TARGET_FILE:sort_consumer>.
 file(GLOB_RECURSE installed_alpaka_config "${INSTALL_PREFIX}/*/cmake/alpaka/alpakaConfig.cmake")
 foreach(config_file IN LISTS installed_alpaka_config)
     file(READ "${config_file}" alpaka_config_content)

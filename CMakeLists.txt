@@ -46,6 +46,11 @@ option(
     "Enable the SYCL oneDPL sorting backend including SYCL CPU devices (guide option alpakaV_SORT_ONEDPL)."
     OFF
 )
+option(
+    alpakaV_SORT_REQUIRE_DEVICES
+    "Make sort tests fail instead of skipping when a configured device backend has no device (acceptance runs)."
+    OFF
+)
 
 # Sorting module option guards (evaluated before any vendor language or package lookup).
 foreach(

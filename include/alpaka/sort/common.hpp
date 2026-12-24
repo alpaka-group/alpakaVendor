@@ -24,7 +24,12 @@ namespace alpaka::sort
     {
     };
 
-    /** Transparent ascending comparator that compares values with ``operator<``. */
+    /** Transparent ascending comparator that compares values with ``operator<``.
+     *
+     * Precondition: the input contains no NaN values for floating-point element types. IEEE NaN compares false
+     * against every value, so a strict weak ordering is violated and sorting results are unspecified. Use a
+     * NaN-aware comparator such as the NaN-last example in the sorting documentation when NaNs may be present.
+     */
     struct Less
     {
         using is_transparent = void;
@@ -36,7 +41,11 @@ namespace alpaka::sort
         }
     };
 
-    /** Transparent descending comparator that compares values with ``operator>``. */
+    /** Transparent descending comparator that compares values with ``operator>``.
+     *
+     * Precondition: the input contains no NaN values for floating-point element types. Use a NaN-aware comparator
+     * such as the NaN-last example in the sorting documentation when NaNs may be present.
+     */
     struct Greater
     {
         using is_transparent = void;

@@ -613,6 +613,7 @@
         "sort-oneapi-base"
       ],
       "cacheVariables": {
+        "alpakaV_SORT_REQUIRE_DEVICES": "ON",
         "alpaka_ONEAPI_Cpu": "ON"
       }
     },
@@ -622,6 +623,7 @@
         "sort-oneapi-base"
       ],
       "cacheVariables": {
+        "alpakaV_SORT_REQUIRE_DEVICES": "ON",
         "alpaka_ONEAPI_IntelGpu": "ON"
       }
     },
@@ -631,6 +633,7 @@
         "sort-base"
       ],
       "cacheVariables": {
+        "alpakaV_SORT_REQUIRE_DEVICES": "ON",
         "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_CUDA_COMPILER": "nvcc",
         "CMAKE_CUDA_ARCHITECTURES": "80",
@@ -648,6 +651,7 @@
         "sort-base"
       ],
       "cacheVariables": {
+        "alpakaV_SORT_REQUIRE_DEVICES": "ON",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_HIP_ARCHITECTURES": "gfx1100",
         "alpaka_HIP_AmdGpu": "ON",

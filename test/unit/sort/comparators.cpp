@@ -12,6 +12,11 @@
 
 using namespace alpakaVendor::test::sort;
 
+#if defined(__NVCC__)
+// The helper type is only used in noexcept specifications; suppress nvcc #177-D for its unreferenced operator.
+#    pragma nv_diag_suppress 177
+#endif
+
 namespace
 {
     struct OffsetComparator
@@ -37,6 +42,11 @@ namespace
         }
     };
 
+    static_assert(
+        noexcept(alpaka::sort::Less{}(
+            std::declval<NoexceptLessThrowingGreater const&>(),
+            std::declval<NoexceptLessThrowingGreater const&>()))
+        == true);
     static_assert(
         noexcept(alpaka::sort::Greater{}(
             std::declval<NoexceptLessThrowingGreater const&>(),

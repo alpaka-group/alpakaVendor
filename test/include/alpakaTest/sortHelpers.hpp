@@ -7,6 +7,7 @@
 
 #include <alpaka/alpaka.hpp>
 #include <alpaka/sort.hpp>
+#include <alpaka/sort/internal/testing.hpp>
 
 #include <algorithm>
 #include <array>
@@ -20,6 +21,7 @@
 #include <numeric>
 #include <random>
 #include <stdexcept>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -371,5 +373,17 @@ namespace alpakaVendor::test::sort
         if(a.empty())
             return;
         CHECK(std::memcmp(a.data(), b.data(), a.size()) == 0);
+    }
+
+    /** Wait briefly for deferred workspace release markers to run before asserting balanced statistics.
+     *
+     * Deferred host tasks are not synchronised by wait() on every queue backend (for example SYCL host tasks), so a
+     * bounded spin lets the callback thread finish while a real leak still fails the following CHECK.
+     */
+    inline void waitForWorkspaceBalance(std::size_t maxSpins = 2'000'000u)
+    {
+        auto const& stats = alpaka::sort::internal::testing::workspaceStats();
+        for(std::size_t spin = 0u; spin < maxSpins && stats.allocations.load() != stats.deallocations.load(); ++spin)
+            std::this_thread::yield();
     }
 } // namespace alpakaVendor::test::sort

@@ -6,6 +6,8 @@
 #include <alpaka/sort/internal/testing.hpp>
 
 #include <algorithm>
+#include <alpakaTest/sortBackendMatrix.hpp>
+#include <alpakaTest/sortDeviceGate.hpp>
 #include <alpakaTest/sortHelpers.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -43,7 +45,9 @@ namespace
     };
 } // namespace
 
-TEST_CASE("sort explicit gpuHip selects the rocThrust backend for all families", "[unit][sort][sort-hip]")
+TEST_CASE(
+    "sort explicit gpuHip selects the rocThrust backend for all families",
+    "[unit][sort][sort-hip][sort-layout]")
 {
     using namespace alpaka::sort::internal;
     static_assert(BackendTraits<RocThrustBackendTag>::supportsCustomIterators);
@@ -54,8 +58,7 @@ TEST_CASE("sort explicit gpuHip selects the rocThrust backend for all families",
     static_assert(BackendTraits<RocThrustBackendTag>::fp64Support == Fp64Support::always);
 
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::hip, alpaka::deviceKind::amdGpu);
-    if(!selector.isAvailable())
-        SKIP("No HIP device available");
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
     auto device = selector.makeDevice(0);
     auto queue = device.makeQueue();
     auto hostDevice = alpaka::onHost::makeHostDevice();
@@ -207,4 +210,101 @@ TEST_CASE("sort explicit gpuHip selects the rocThrust backend for all families",
         auto sorted = downloadFromDevice<double>(queue, hostDevice, buffer, values.size());
         CHECK(sorted == sortedCopy(values, std::less<double>{}));
     }
+}
+
+
+TEST_CASE("sort gpuHip backend matrix sizes and distributions", "[unit][sort][sort-hip]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::hip, alpaka::deviceKind::amdGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
+    auto device = selector.makeDevice(0);
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendMatrixSizesAndDistributions(device, queue, alpaka::exec::gpuHip);
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::rocThrust);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort gpuHip backend matrix types and comparators", "[unit][sort][sort-hip]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::hip, alpaka::deviceKind::amdGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
+    auto device = selector.makeDevice(0);
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendMatrixTypesAndComparators(device, queue, alpaka::exec::gpuHip, true);
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::rocThrust);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort gpuHip padded layouts pair pitches and sentinels", "[unit][sort][sort-hip][sort-layout]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::hip, alpaka::deviceKind::amdGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
+    auto device = selector.makeDevice(0);
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendMatrixAlongAndLayouts(device, queue, alpaka::exec::gpuHip, true, true);
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::rocThrust);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort gpuHip omitted executor and anyExecutor resolution", "[unit][sort][sort-hip]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::hip, alpaka::deviceKind::amdGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
+    auto device = selector.makeDevice(0);
+    auto queue = device.makeQueue();
+    Recorder recorder;
+    Recorder::active() = &recorder;
+    {
+        alpaka::sort::internal::testing::ScopedObserver observer{&Recorder::observe};
+        runBackendOmittedAndAnyExecutor(
+            device,
+            queue,
+            alpaka::exec::gpuHip,
+            [&]() { CHECK(recorder.records.back().backend == alpaka::sort::internal::testing::Backend::rocThrust); });
+    }
+    REQUIRE(!recorder.records.empty());
+    for(auto const& record : recorder.records)
+        CHECK(record.backend == alpaka::sort::internal::testing::Backend::rocThrust);
+    Recorder::active() = nullptr;
+}
+
+TEST_CASE("sort gpuHip comparator lifetime and signed zero stability", "[unit][sort][sort-hip]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::hip, alpaka::deviceKind::amdGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
+    auto device = selector.makeDevice(0);
+    auto nonBlocking = device.makeQueue();
+    runBackendComparatorLifetimeAndSignedZero(device, nonBlocking, alpaka::exec::gpuHip);
+}
+
+TEST_CASE("sort gpuHip queued fill copy sort consumer ordering", "[unit][sort][sort-hip][sort-queue]")
+{
+    auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::hip, alpaka::deviceKind::amdGpu);
+    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
+    auto device = selector.makeDevice(0);
+    auto nonBlocking = device.makeQueue();
+    runBackendQueueOrdering(device, nonBlocking, alpaka::exec::gpuHip);
+    auto blocking = device.makeQueue(alpaka::queueKind::blocking);
+    runBackendQueueOrdering(device, blocking, alpaka::exec::gpuHip);
 }

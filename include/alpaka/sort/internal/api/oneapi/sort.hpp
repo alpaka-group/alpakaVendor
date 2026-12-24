@@ -85,8 +85,15 @@ namespace alpaka::sort::internal::oneapi_device
     template<typename T_Key, typename T_Compare>
     [[nodiscard]] constexpr auto makeNativeComparator(T_Compare const& compare)
     {
-        // Less/Greater and user-defined comparators are ALPAKA_FN_HOST_ACC device-callable functors.
-        return compare;
+        // Less/Greater and user-defined comparators are ALPAKA_FN_HOST_ACC device-callable functors. Floating-point
+        // defaults use an opaque comparer so a vendor floating radix path cannot order signed zeros by bit pattern.
+        using Compare = std::remove_cv_t<T_Compare>;
+        if constexpr(std::same_as<Compare, alpaka::sort::Less> && std::is_floating_point_v<T_Key>)
+            return NativeLess<T_Key>{};
+        else if constexpr(std::same_as<Compare, alpaka::sort::Greater> && std::is_floating_point_v<T_Key>)
+            return NativeGreater<T_Key>{};
+        else
+            return compare;
     }
 
     template<typename T_Policy, typename T_Key, typename T_Compare>
@@ -453,6 +460,7 @@ namespace alpaka::sort::internal
     {
         using Traits = BackendTraits<OneDplBackendTag>;
         using Info = OneDplBackendInfo;
+        std::uintptr_t const nativeHandle = testing::nativeHandleToken(queue.get());
         testing::Family const family
             = stability == Stability::stable ? testing::Family::stableSort : testing::Family::sort;
         testing::Path path{};
@@ -522,7 +530,8 @@ namespace alpaka::sort::internal
                 .keysContiguous = descriptor.contiguous,
                 .valuesContiguous = true,
                 .elements = descriptor.count,
-                .sliceCount = sliceCount});
+                .sliceCount = sliceCount,
+                .nativeHandle = nativeHandle});
 
         using Key = typename T_Descriptor::element_type;
         char const* const opName = testing::familyOperationName(family);
@@ -576,6 +585,7 @@ namespace alpaka::sort::internal
     {
         using Traits = BackendTraits<OneDplBackendTag>;
         using Info = OneDplBackendInfo;
+        std::uintptr_t const nativeHandle = testing::nativeHandleToken(queue.get());
         testing::Family const family
             = stability == Stability::stable ? testing::Family::stableSortByKey : testing::Family::sortByKey;
         testing::Path path{};
@@ -640,7 +650,8 @@ namespace alpaka::sort::internal
                 .keysContiguous = descriptor.keys.contiguous,
                 .valuesContiguous = descriptor.values.contiguous,
                 .elements = descriptor.keys.count,
-                .sliceCount = sliceCount});
+                .sliceCount = sliceCount,
+                .nativeHandle = nativeHandle});
 
         using Key = typename T_KeyDesc::element_type;
         using Value = typename T_ValueDesc::element_type;
@@ -705,6 +716,7 @@ namespace alpaka::sort::internal
     {
         using Traits = BackendTraits<OneDplBackendTag>;
         using Info = OneDplBackendInfo;
+        std::uintptr_t const nativeHandle = testing::nativeHandleToken(queue.get());
         testing::Family const family
             = stability == Stability::stable ? testing::Family::stableArgsort : testing::Family::argsort;
         testing::Path path{};
@@ -731,7 +743,8 @@ namespace alpaka::sort::internal
                         .keysContiguous = descriptor.keys.contiguous,
                         .valuesContiguous = descriptor.indices.contiguous,
                         .elements = descriptor.keys.count,
-                        .sliceCount = sliceCount});
+                        .sliceCount = sliceCount,
+                        .nativeHandle = nativeHandle});
                 queue.enqueueNativeFn(
                     [indices = descriptor.indices](sycl::queue nq) -> sycl::event
                     {
@@ -779,7 +792,8 @@ namespace alpaka::sort::internal
                         .keysContiguous = descriptor.keys.contiguous,
                         .valuesContiguous = descriptor.indices.contiguous,
                         .elements = descriptor.keys.count,
-                        .sliceCount = 1u});
+                        .sliceCount = 1u,
+                        .nativeHandle = nativeHandle});
                 queue.enqueueNativeFn(
                     [indices = descriptor.indices](sycl::queue nq) -> sycl::event
                     {
@@ -821,7 +835,8 @@ namespace alpaka::sort::internal
                 .keysContiguous = descriptor.keys.contiguous,
                 .valuesContiguous = descriptor.indices.contiguous,
                 .elements = descriptor.keys.count,
-                .sliceCount = sliceCount});
+                .sliceCount = sliceCount,
+                .nativeHandle = nativeHandle});
 
         using Key = typename T_KeyDesc::element_type;
         using Index = typename T_IndexDesc::element_type;
