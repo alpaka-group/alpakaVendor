@@ -20,6 +20,11 @@
 #    define ALPAKAV_HAS_SORT_THRUST_TBB 0
 #endif
 
+#if ALPAKAV_HAS_SORT_THRUST_OMP && ALPAKAV_HAS_SORT_THRUST_TBB
+#    error "alpakaV_SORT_THRUST_OMP and alpakaV_SORT_THRUST_TBB configure different Thrust host systems and must " \
+        "not be enabled in the same build."
+#endif
+
 #if defined(ALPAKAV_SORT_THRUST_CUDA) && ALPAKAV_SORT_THRUST_CUDA && defined(ALPAKA_LANG_CUDA) && ALPAKA_LANG_CUDA    \
     && __has_include(<thrust/sort.h>)
 #    define ALPAKAV_HAS_SORT_THRUST_CUDA 1
