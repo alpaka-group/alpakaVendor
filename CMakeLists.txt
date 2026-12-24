@@ -47,11 +47,70 @@ option(
     OFF
 )
 
-if(alpaka_DEP_HIP)
+# Sorting module option guards (evaluated before any vendor language or package lookup).
+foreach(
+    _sort_option
+    IN
+    ITEMS THRUST_OMP THRUST_TBB THRUST_CUDA ROCTHRUST ONEDPL
+)
+    if(alpakaV_SORT_${_sort_option} AND NOT alpakaV_SORT)
+        message(FATAL_ERROR "alpakaV_SORT_${_sort_option} requires alpakaV_SORT=ON.")
+    endif()
+endforeach()
+
+if(alpakaV_SORT_THRUST_OMP AND alpakaV_SORT_THRUST_TBB)
+    message(
+        FATAL_ERROR
+        "alpakaV_SORT_THRUST_OMP and alpakaV_SORT_THRUST_TBB configure different Thrust host systems; enable one "
+        "per build target (Thrust configuration must be consistent across translation units)."
+    )
+endif()
+
+if(alpakaV_SORT_ROCTHRUST AND (alpakaV_SORT_THRUST_OMP OR alpakaV_SORT_THRUST_TBB OR alpakaV_SORT_THRUST_CUDA))
+    message(
+        FATAL_ERROR
+        "alpakaV_SORT_ROCTHRUST (rocThrust) cannot be combined with Thrust-based sort backends in one build: "
+        "rocThrust ships its own Thrust headers and NVIDIA Thrust/rocThrust headers must never coexist in one "
+        "translation unit or link set. Build HIP in a separate configuration."
+    )
+endif()
+
+if(alpakaV_SORT_THRUST_CUDA AND NOT alpakaV_SORT_THRUST_OMP)
+    message(
+        FATAL_ERROR
+        "alpakaV_SORT_THRUST_CUDA requires alpakaV_SORT_THRUST_OMP=ON for the verified HOST OMP DEVICE CUDA "
+        "AlpakaSortThrust configuration."
+    )
+endif()
+
+# ROCm location for the HIP Clang compiler (never hipcc); expose as a cache variable instead of a hardcoded path.
+if(alpakaV_SORT_ROCTHRUST)
+    set(alpakaV_ROCM_PATH
+        "$ENV{ROCM_PATH}"
+        CACHE PATH
+        "ROCm installation root used to locate the HIP Clang compiler (never the hipcc wrapper)."
+    )
+endif()
+
+# Language enablement must happen in top-level scope before vendor targets and test sources are configured.
+if(alpakaV_SORT_ROCTHRUST AND NOT CMAKE_HIP_COMPILER AND alpakaV_ROCM_PATH)
+    set(CMAKE_HIP_COMPILER
+        "${alpakaV_ROCM_PATH}/llvm/bin/clang++"
+        CACHE FILEPATH
+        "HIP Clang compiler (never the hipcc wrapper)."
+    )
+endif()
+if(alpaka_DEP_HIP OR alpakaV_SORT_ROCTHRUST)
     enable_language(HIP)
 endif()
-if(alpaka_DEP_CUDA)
+if(alpakaV_SORT_ROCTHRUST)
+    set(CMAKE_HIP_STANDARD 20)
+endif()
+if(alpaka_DEP_CUDA OR alpakaV_SORT_THRUST_CUDA)
     enable_language(CUDA)
+endif()
+if(alpakaV_SORT_THRUST_CUDA)
+    set(CMAKE_CUDA_STANDARD 20)
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
@@ -112,49 +171,6 @@ if(alpakaV_DEP_ONEMKL)
     if(NOT TARGET MKL::MKL_SYCL::DFT)
         message(FATAL_ERROR "Target MKL::MKL_SYCL::DFT is not available. You need OneApi MKL with TBB support.")
     endif()
-endif()
-
-foreach(
-    _sort_option
-    IN
-    ITEMS THRUST_OMP THRUST_TBB THRUST_CUDA ROCTHRUST ONEDPL
-)
-    if(alpakaV_SORT_${_sort_option} AND NOT alpakaV_SORT)
-        message(FATAL_ERROR "alpakaV_SORT_${_sort_option} requires alpakaV_SORT=ON.")
-    endif()
-endforeach()
-
-if(alpakaV_SORT_THRUST_OMP AND alpakaV_SORT_THRUST_TBB)
-    message(
-        FATAL_ERROR
-        "alpakaV_SORT_THRUST_OMP and alpakaV_SORT_THRUST_TBB configure different Thrust host systems; enable one "
-        "per build target (Thrust configuration must be consistent across translation units)."
-    )
-endif()
-
-if(alpakaV_SORT_ROCTHRUST AND (alpakaV_SORT_THRUST_OMP OR alpakaV_SORT_THRUST_TBB OR alpakaV_SORT_THRUST_CUDA))
-    message(
-        FATAL_ERROR
-        "alpakaV_SORT_ROCTHRUST (rocThrust) cannot be combined with Thrust-based sort backends in one build: "
-        "rocThrust ships its own Thrust headers and NVIDIA Thrust/rocThrust headers must never coexist in one "
-        "translation unit or link set. Build HIP in a separate configuration."
-    )
-endif()
-
-if(alpakaV_SORT_THRUST_CUDA AND NOT alpakaV_SORT_THRUST_OMP)
-    message(
-        FATAL_ERROR
-        "alpakaV_SORT_THRUST_CUDA requires alpakaV_SORT_THRUST_OMP=ON for the verified HOST OMP DEVICE CUDA "
-        "AlpakaSortThrust configuration."
-    )
-endif()
-
-if(alpakaV_SORT_THRUST_CUDA OR alpakaV_SORT_ROCTHRUST OR alpakaV_SORT_ONEDPL)
-    message(
-        FATAL_ERROR
-        "The vendor sorting backends alpakaV_SORT_THRUST_CUDA, alpakaV_SORT_ROCTHRUST and alpakaV_SORT_ONEDPL are "
-        "not implemented in this revision; only the host Thrust OpenMP and Thrust TBB backends are available."
-    )
 endif()
 
 add_library(alpakaVendor INTERFACE)
@@ -221,6 +237,23 @@ if(alpakaV_SORT)
         find_package(TBB CONFIG REQUIRED)
         thrust_create_target(AlpakaSortThrustTBB HOST TBB DEVICE TBB)
         target_link_libraries(alpakaVendor INTERFACE AlpakaSortThrustTBB)
+    endif()
+    # Thrust CUDA backend (mixed host OMP + CUDA; one target serves both OMP and CUDA translation units).
+    if(alpakaV_SORT_THRUST_CUDA)
+        find_package(OpenMP REQUIRED)
+        find_package(Thrust REQUIRED CONFIG)
+        thrust_create_target(AlpakaSortThrust HOST OMP DEVICE CUDA)
+        target_link_libraries(alpakaVendor INTERFACE AlpakaSortThrust OpenMP::OpenMP_CXX)
+    endif()
+    # rocThrust HIP backend. The rocthrust package is located through CMAKE_PREFIX_PATH/rocthrust_DIR.
+    if(alpakaV_SORT_ROCTHRUST)
+        find_package(rocthrust REQUIRED CONFIG)
+        target_link_libraries(alpakaVendor INTERFACE roc::rocthrust)
+    endif()
+    # oneDPL SYCL backend (CPU and Intel GPU). Configure with CMAKE_CXX_COMPILER=icpx and the oneAPI environment.
+    if(alpakaV_SORT_ONEDPL)
+        find_package(oneDPL REQUIRED CONFIG)
+        target_link_libraries(alpakaVendor INTERFACE oneDPL)
     endif()
 endif()
 

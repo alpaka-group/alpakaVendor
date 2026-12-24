@@ -31,6 +31,57 @@ function(alpakaV_apply_device_definitions target_name)
     endif()
 endfunction()
 
+function(alpakaV_configure_test_target test_target_name source_file)
+    add_executable(${test_target_name} ${source_file})
+    target_link_libraries(${test_target_name} PRIVATE Catch2::Catch2WithMain alpakaVendor::alpakaVendor alpaka::alpaka)
+    target_include_directories(
+        ${test_target_name}
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    if(source_file MATCHES "\\.cu$" AND TARGET alpaka::cuda)
+        target_link_libraries(${test_target_name} PRIVATE alpaka::cuda)
+    endif()
+    if(source_file MATCHES "\\.hip$" AND TARGET alpaka::hip)
+        target_link_libraries(${test_target_name} PRIVATE alpaka::hip)
+    endif()
+    if(
+        (source_file MATCHES "/sort/exec_oneapi_" OR source_file MATCHES "/sort_sycl_event\\.")
+        AND TARGET alpaka::oneapi
+    )
+        target_link_libraries(${test_target_name} PRIVATE alpaka::oneapi)
+    endif()
+    alpakav_apply_device_definitions(${test_target_name})
+    # ThreadSanitizer needs low ASLR entropy. A CI job container cannot change the host
+    # `/proc/sys/vm/mmap_rnd_bits`, so disable ASLR per process for the discovery run and every
+    # ctest invocation via Catch2's test executor. `setarch -R` only affects this process tree.
+    if(alpaka_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_program(ALPAKAV_SETARCH_EXECUTABLE setarch)
+        if(ALPAKAV_SETARCH_EXECUTABLE)
+            set_target_properties(
+                ${test_target_name}
+                PROPERTIES CROSSCOMPILING_EMULATOR "${ALPAKAV_SETARCH_EXECUTABLE};${CMAKE_SYSTEM_PROCESSOR};-R"
+            )
+        else()
+            message(WARNING "TSAN is enabled but setarch was not found; tests may fail with high ASLR entropy")
+        endif()
+    endif()
+    alpaka_finalize(${test_target_name})
+    if(source_file MATCHES "/unit/sort/" OR source_file MATCHES "/integr/sort_")
+        # Catch2 v3.15 writes PROPERTIES list values unquoted, which breaks multi-label values; the test tags
+        # carry the sort label set (sort, sort-serial, sort-layout, sort-queue, ...) and are promoted as-is.
+        catch_discover_tests(${test_target_name} ADD_TAGS_AS_LABELS)
+    else()
+        catch_discover_tests(${test_target_name})
+    endif()
+endfunction()
+
+function(alpakaV_add_explicit_test_target test_target_name source_file)
+    if(NOT EXISTS "${source_file}")
+        message(FATAL_ERROR "Test source ${source_file} does not exist.")
+    endif()
+    alpakav_configure_test_target(${test_target_name} "${source_file}")
+endfunction()
+
 function(alpakaV_add_test_target target_prefix folder)
     file(GLOB_RECURSE test_sources CONFIGURE_DEPENDS "${folder}/*.cpp")
     if(NOT alpakaV_SORT)
@@ -42,6 +93,9 @@ function(alpakaV_add_test_target target_prefix folder)
         if(NOT alpakaV_SORT_THRUST_TBB)
             list(FILTER test_sources EXCLUDE REGEX "/sort/exec_tbb\\.cpp$")
         endif()
+        if(NOT alpakaV_SORT_ONEDPL)
+            list(FILTER test_sources EXCLUDE REGEX "/sort/exec_oneapi_(cpu|gpu)\\.cpp$|/sort_sycl_event\\.cpp$")
+        endif()
     endif()
     foreach(source_file ${test_sources})
         get_filename_component(source_file_name ${source_file} NAME_WE)
@@ -49,38 +103,7 @@ function(alpakaV_add_test_target target_prefix folder)
         get_filename_component(test_folder_name ${test_folder_name} NAME)
 
         set(test_target_name "${target_prefix}${test_folder_name}_${source_file_name}")
-        add_executable(${test_target_name} ${source_file})
-        target_link_libraries(
-            ${test_target_name}
-            PRIVATE Catch2::Catch2WithMain alpakaVendor::alpakaVendor alpaka::alpaka
-        )
-        target_include_directories(
-            ${test_target_name}
-            PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit ${CMAKE_CURRENT_SOURCE_DIR}/include
-        )
-        alpakav_apply_device_definitions(${test_target_name})
-        # ThreadSanitizer needs low ASLR entropy. A CI job container cannot change the host
-        # `/proc/sys/vm/mmap_rnd_bits`, so disable ASLR per process for the discovery run and every
-        # ctest invocation via Catch2's test executor. `setarch -R` only affects this process tree.
-        if(alpaka_TSAN AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            find_program(ALPAKAV_SETARCH_EXECUTABLE setarch)
-            if(ALPAKAV_SETARCH_EXECUTABLE)
-                set_target_properties(
-                    ${test_target_name}
-                    PROPERTIES CROSSCOMPILING_EMULATOR "${ALPAKAV_SETARCH_EXECUTABLE};${CMAKE_SYSTEM_PROCESSOR};-R"
-                )
-            else()
-                message(WARNING "TSAN is enabled but setarch was not found; tests may fail with high ASLR entropy")
-            endif()
-        endif()
-        alpaka_finalize(${test_target_name})
-        if(source_file MATCHES "/unit/sort/" OR source_file MATCHES "/integr/sort_")
-            # Catch2 v3.15 writes PROPERTIES list values unquoted, which breaks multi-label values; the test tags
-            # carry the sort label set (sort, sort-serial, sort-layout, sort-queue, ...) and are promoted as-is.
-            catch_discover_tests(${test_target_name} ADD_TAGS_AS_LABELS)
-        else()
-            catch_discover_tests(${test_target_name})
-        endif()
+        alpakav_configure_test_target(${test_target_name} ${source_file})
     endforeach()
 endfunction()
 
@@ -302,11 +325,58 @@ endfunction()
 
 alpakav_add_test_target(unit_test_ ${CMAKE_CURRENT_SOURCE_DIR}/unit)
 alpakav_add_test_target(integr_test_ ${CMAKE_CURRENT_SOURCE_DIR}/integr)
+if(alpakaV_SORT)
+    if(alpakaV_SORT_THRUST_CUDA)
+        alpakav_add_explicit_test_target(
+            unit_test_sort_exec_cuda
+            ${CMAKE_CURRENT_SOURCE_DIR}/unit/sort/exec_cuda.cu
+        )
+        alpakav_add_explicit_test_target(
+            integr_test_integr_sort_stream_cuda
+            ${CMAKE_CURRENT_SOURCE_DIR}/integr/sort_stream_cuda.cu
+        )
+    endif()
+    if(alpakaV_SORT_ROCTHRUST)
+        alpakav_add_explicit_test_target(
+            unit_test_sort_exec_hip
+            ${CMAKE_CURRENT_SOURCE_DIR}/unit/sort/exec_hip.hip
+        )
+        alpakav_add_explicit_test_target(
+            integr_test_integr_sort_stream_hip
+            ${CMAKE_CURRENT_SOURCE_DIR}/integr/sort_stream_hip.hip
+        )
+    endif()
+endif()
 if(alpakaV_TESTS)
     alpakav_add_negative_const_output_check()
     alpakav_add_blas_descriptor_narrowing_guard()
     alpakav_add_blas_descriptor_narrowing_negative_fixtures()
     if(alpakaV_SORT)
         alpakav_add_sort_negative_compile_tests()
+        set(_sort_consumer_backend "serial")
+        if(alpakaV_SORT_THRUST_OMP)
+            set(_sort_consumer_backend "omp")
+        endif()
+        if(alpakaV_SORT_THRUST_TBB)
+            set(_sort_consumer_backend "tbb")
+        endif()
+        if(alpakaV_SORT_ONEDPL)
+            set(_sort_consumer_backend "oneapi")
+        endif()
+        if(alpakaV_SORT_ROCTHRUST)
+            set(_sort_consumer_backend "hip")
+        endif()
+        if(alpakaV_SORT_THRUST_CUDA)
+            set(_sort_consumer_backend "cuda")
+        endif()
+        add_test(
+            NAME sort_install_consume
+            COMMAND
+                ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/sortConsumer
+                -DINSTALL_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/sort_consumer_prefix
+                -DCONSUMER_BACKEND=${_sort_consumer_backend} -DGENERATOR=${CMAKE_GENERATOR} -P
+                ${CMAKE_CURRENT_SOURCE_DIR}/sortConsumer/install_consume.cmake
+        )
+        set_tests_properties(sort_install_consume PROPERTIES LABELS "sort;sort-consumer")
     endif()
 endif()

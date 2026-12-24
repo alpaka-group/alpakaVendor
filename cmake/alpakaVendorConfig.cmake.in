@@ -31,6 +31,37 @@ if(@alpakaV_DEP_ONEMKL@)
     find_dependency(MKL REQUIRED CONFIG)
 endif()
 
+# Sorting vendor dependencies are recreated here without absolute build-machine paths. The consumer must make the
+# selected packages discoverable: Thrust (Thrust_DIR or CMAKE_PREFIX_PATH), OpenMP, TBB (TBB_DIR/CMAKE_PREFIX_PATH),
+# rocthrust (rocthrust_DIR/CMAKE_PREFIX_PATH), or oneDPL (oneDPL_DIR plus the oneAPI SYCL environment).
+if(@alpakaV_SORT_THRUST_OMP@ OR @alpakaV_SORT_THRUST_CUDA@)
+    find_dependency(Thrust REQUIRED CONFIG)
+    find_dependency(OpenMP REQUIRED)
+    if(NOT TARGET AlpakaSortThrust)
+        if(@alpakaV_SORT_THRUST_CUDA@)
+            thrust_create_target(AlpakaSortThrust HOST OMP DEVICE CUDA)
+        else()
+            thrust_create_target(AlpakaSortThrust HOST OMP DEVICE OMP)
+        endif()
+    endif()
+endif()
+
+if(@alpakaV_SORT_THRUST_TBB@)
+    find_dependency(Thrust REQUIRED CONFIG)
+    find_dependency(TBB CONFIG REQUIRED)
+    if(NOT TARGET AlpakaSortThrustTBB)
+        thrust_create_target(AlpakaSortThrustTBB HOST TBB DEVICE TBB)
+    endif()
+endif()
+
+if(@alpakaV_SORT_ROCTHRUST@)
+    find_dependency(rocthrust CONFIG REQUIRED)
+endif()
+
+if(@alpakaV_SORT_ONEDPL@)
+    find_dependency(oneDPL CONFIG REQUIRED)
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/alpakaVendorTargets.cmake")
 
 if(TARGET alpakaVendor::alpakaVendor)
