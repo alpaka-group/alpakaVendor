@@ -88,6 +88,16 @@ namespace alpaka::sort::internal
         static constexpr unsigned axis = T_Axis;
     };
 
+    /** Axis recorded by dispatch instrumentation for a scope tag. */
+    template<typename T_Scope>
+    [[nodiscard]] constexpr unsigned scopeAxis() noexcept
+    {
+        if constexpr(T_Scope::isAlong)
+            return T_Scope::axis;
+        else
+            return 0u;
+    }
+
     /** Prefix shared by all validation error messages. */
     [[nodiscard]] inline std::string errorPrefix(char const* opName)
     {

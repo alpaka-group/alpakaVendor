@@ -102,15 +102,6 @@ namespace alpaka::sort::internal
         static constexpr char const* executorName = "CpuTbbBlocks";
     };
 
-    template<typename T_Scope>
-    [[nodiscard]] constexpr unsigned scopeAxis() noexcept
-    {
-        if constexpr(T_Scope::isAlong)
-            return T_Scope::axis;
-        else
-            return 0u;
-    }
-
 } // namespace alpaka::sort::internal
 
 namespace alpaka::sort::internal::host_serial
