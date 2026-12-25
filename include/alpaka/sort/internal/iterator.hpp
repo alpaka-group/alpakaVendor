@@ -277,7 +277,9 @@ namespace alpaka::sort::internal
         {
         }
 
-        ALPAKA_FN_HOST_ACC constexpr ZipReference(ZipReference const&) = default;
+        ALPAKA_FN_HOST_ACC constexpr ZipReference(ZipReference const& other) : key(other.key), value(other.value)
+        {
+        }
 
         ALPAKA_FN_HOST_ACC ZipReference const& operator=(ZipReference const& other) const
         {

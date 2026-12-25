@@ -82,6 +82,7 @@ TEST_CASE("sort oneDpl oneapi cpu double is fp64 device gated", "[unit][sort][so
 
 TEST_CASE("sort oneDpl device policy rejects out-of-order queue", "[unit][sort][sort-oneapi-cpu]")
 {
+    using Vec1 = alpaka::Vec<std::size_t, 1u>;
     // Alpaka's OneApi queue is constructed in-order; an out-of-order native queue is rejected by the backend check
     // before any sort/scatter submission.
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::cpu);
