@@ -39,8 +39,7 @@ TEST_CASE(
     static_assert(BackendTraits<OneDplBackendTag>::fp64Support == Fp64Support::deviceQuery);
 
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::intelGpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
     using DeviceKind = std::remove_cvref_t<decltype(alpaka::getDeviceKind(device))>;
     static_assert(
         std::same_as<DeviceKind, alpaka::deviceKind::IntelGpu>,
@@ -60,8 +59,7 @@ TEST_CASE(
 TEST_CASE("sort oneDpl intel gpu double is fp64 device gated", "[unit][sort][sort-oneapi-gpu]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::intelGpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
     auto nativeHandle = device.getNativeHandle();
     auto const& syclDevice = std::get<0>(nativeHandle);
     if(!syclDevice.has(sycl::aspect::fp64))
@@ -84,8 +82,7 @@ TEST_CASE("sort oneDpl intel gpu double is fp64 device gated", "[unit][sort][sor
 TEST_CASE("sort oneDpl oneapi intel gpu backend matrix sizes and distributions", "[unit][sort][sort-oneapi-gpu]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::intelGpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
     auto queue = device.makeQueue();
     OneApiRecorder recorder;
     OneApiRecorder::active() = &recorder;
@@ -108,8 +105,7 @@ TEST_CASE(
     "[unit][sort][sort-oneapi-gpu][sort-layout]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::intelGpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
     auto queue = device.makeQueue();
     auto nativeHandle = device.getNativeHandle();
     auto const& syclDevice = std::get<0>(nativeHandle);
@@ -133,8 +129,7 @@ TEST_CASE(
     "[unit][sort][sort-oneapi-gpu][sort-queue]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::intelGpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
     auto queue = device.makeQueue();
     OneApiRecorder recorder;
     OneApiRecorder::active() = &recorder;
@@ -166,8 +161,7 @@ TEST_CASE(
     "[unit][sort][sort-oneapi-gpu]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::intelGpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
     auto queue = device.makeQueue();
     runBackendComparatorLifetimeAndSignedZero(device, queue, alpaka::exec::oneApi);
 }

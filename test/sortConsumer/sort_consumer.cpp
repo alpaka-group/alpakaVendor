@@ -10,7 +10,9 @@
 #include <array>
 #include <concepts>
 #include <cstddef>
+#include <exception>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -154,13 +156,33 @@ int main()
         };
         if(cpuSelector.isAvailable())
         {
-            auto oneApiDevice = cpuSelector.makeDevice(0);
+            std::optional<decltype(cpuSelector.makeDevice(0))> oneApiDeviceStorage;
+            try
+            {
+                oneApiDeviceStorage.emplace(cpuSelector.makeDevice(0));
+            }
+            catch(std::exception const& e)
+            {
+                std::cerr << "sort_consumer: OneApi CPU device is not usable: " << e.what() << '\n';
+                return 2;
+            }
+            auto& oneApiDevice = *oneApiDeviceStorage;
             if(!runOneApi(oneApiDevice, "cpu"))
                 return 1;
         }
         else if(gpuSelector.isAvailable())
         {
-            auto oneApiDevice = gpuSelector.makeDevice(0);
+            std::optional<decltype(gpuSelector.makeDevice(0))> oneApiDeviceStorage;
+            try
+            {
+                oneApiDeviceStorage.emplace(gpuSelector.makeDevice(0));
+            }
+            catch(std::exception const& e)
+            {
+                std::cerr << "sort_consumer: OneApi Intel GPU device is not usable: " << e.what() << '\n';
+                return 2;
+            }
+            auto& oneApiDevice = *oneApiDeviceStorage;
             if(!runOneApi(oneApiDevice, "gpu"))
                 return 1;
         }

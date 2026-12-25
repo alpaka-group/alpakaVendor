@@ -46,8 +46,7 @@ TEST_CASE("sort gpuHip non-default stream queued producer consumer ordering", "[
 {
     using Vec1 = alpaka::Vec<std::size_t, 1u>;
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::hip, alpaka::deviceKind::amdGpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
     auto hostDevice = alpaka::onHost::makeHostDevice();
 
     Recorder recorder;
@@ -98,8 +97,7 @@ TEST_CASE("sort gpuHip independent queues and repeated pack scatter", "[integr][
     using Vec1 = alpaka::Vec<std::size_t, 1u>;
     using Vec2 = alpaka::Vec<std::size_t, 2u>;
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::hip, alpaka::deviceKind::amdGpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
     auto hostDevice = alpaka::onHost::makeHostDevice();
     auto queueA = device.makeQueue();
     auto queueB = device.makeQueue();
@@ -153,8 +151,7 @@ TEST_CASE("sort gpuHip two non-default streams use their own stream", "[integr][
 {
     using Vec1 = alpaka::Vec<std::size_t, 1u>;
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::hip, alpaka::deviceKind::amdGpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_HIP", "HIP device");
     auto hostDevice = alpaka::onHost::makeHostDevice();
     auto queueA = device.makeQueue();
     auto queueB = device.makeQueue();

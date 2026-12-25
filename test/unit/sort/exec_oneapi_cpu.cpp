@@ -42,8 +42,7 @@ TEST_CASE(
     static_assert(BackendTraits<OneDplBackendTag>::fp64Support == Fp64Support::deviceQuery);
 
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::cpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
     using DeviceKind = std::remove_cvref_t<decltype(alpaka::getDeviceKind(device))>;
     static_assert(std::same_as<DeviceKind, alpaka::deviceKind::Cpu>, "OneApi CPU test must select a CPU device.");
 
@@ -61,8 +60,7 @@ TEST_CASE(
 TEST_CASE("sort oneDpl oneapi cpu double is fp64 device gated", "[unit][sort][sort-oneapi-cpu]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::cpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
     auto nativeHandle = device.getNativeHandle();
     auto const& syclDevice = std::get<0>(nativeHandle);
     if(!syclDevice.has(sycl::aspect::fp64))
@@ -87,8 +85,7 @@ TEST_CASE("sort oneDpl device policy rejects out-of-order queue", "[unit][sort][
     // Alpaka's OneApi queue is constructed in-order; an out-of-order native queue is rejected by the backend check
     // before any sort/scatter submission.
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::cpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
     auto queue = device.makeQueue();
     auto syclQueue = queue.getNativeHandle();
     CHECK(syclQueue.has_property<sycl::property::queue::in_order>());
@@ -215,8 +212,7 @@ TEST_CASE("sort oneDpl device policy rejects out-of-order queue", "[unit][sort][
 TEST_CASE("sort oneDpl oneapi cpu backend matrix sizes and distributions", "[unit][sort][sort-oneapi-cpu]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::cpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
     auto queue = device.makeQueue();
     OneApiRecorder recorder;
     OneApiRecorder::active() = &recorder;
@@ -241,8 +237,7 @@ TEST_CASE(
     "[unit][sort][sort-oneapi-cpu][sort-layout]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::cpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
     auto queue = device.makeQueue();
     auto nativeHandle = device.getNativeHandle();
     auto const& syclDevice = std::get<0>(nativeHandle);
@@ -266,8 +261,7 @@ TEST_CASE(
     "[unit][sort][sort-oneapi-cpu][sort-queue]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::cpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
     auto queue = device.makeQueue();
     OneApiRecorder recorder;
     OneApiRecorder::active() = &recorder;
@@ -297,8 +291,7 @@ TEST_CASE(
 TEST_CASE("sort oneDpl oneapi cpu comparator lifetime and signed zero stability", "[unit][sort][sort-oneapi-cpu]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::cpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
     auto queue = device.makeQueue();
     runBackendComparatorLifetimeAndSignedZero(device, queue, alpaka::exec::oneApi);
 }

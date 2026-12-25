@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <exception>
 #include <iostream>
+#include <optional>
 #include <vector>
 
 #if !defined(ALPAKAV_SORT) || !ALPAKAV_SORT
@@ -60,7 +62,17 @@ int main()
         std::cerr << "sort_consumer: no CUDA device available\n";
         return 2;
     }
-    auto cudaDevice = selector.makeDevice(0);
+    std::optional<decltype(selector.makeDevice(0))> cudaDeviceStorage;
+    try
+    {
+        cudaDeviceStorage.emplace(selector.makeDevice(0));
+    }
+    catch(std::exception const& e)
+    {
+        std::cerr << "sort_consumer: CUDA device is not usable: " << e.what() << '\n';
+        return 2;
+    }
+    auto& cudaDevice = *cudaDeviceStorage;
     auto cudaQueue = cudaDevice.makeQueue();
     std::vector<int> source{9, 2, 7, 4, 8, 3};
     auto hostView = alpaka::makeView(hostDevice, source.data(), Vec1{source.size()});

@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <exception>
 #include <iostream>
+#include <optional>
 #include <vector>
 
 #if !defined(ALPAKAV_SORT) || !ALPAKAV_SORT
@@ -45,7 +47,17 @@ int main()
         std::cerr << "sort_consumer: no HIP device available\n";
         return 2;
     }
-    auto hipDevice = selector.makeDevice(0);
+    std::optional<decltype(selector.makeDevice(0))> hipDeviceStorage;
+    try
+    {
+        hipDeviceStorage.emplace(selector.makeDevice(0));
+    }
+    catch(std::exception const& e)
+    {
+        std::cerr << "sort_consumer: HIP device is not usable: " << e.what() << '\n';
+        return 2;
+    }
+    auto& hipDevice = *hipDeviceStorage;
     auto hipQueue = hipDevice.makeQueue();
     std::vector<int> source{9, 2, 7, 4, 8, 3};
     auto hostView = alpaka::makeView(hostDevice, source.data(), Vec1{source.size()});

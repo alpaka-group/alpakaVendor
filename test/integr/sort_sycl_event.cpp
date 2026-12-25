@@ -232,8 +232,7 @@ TEST_CASE(
     "[integr][sort][sort-oneapi-cpu][sort-queue]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::cpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_CPU", "OneApi CPU device");
     runSyclEventChecks(device, "Cpu");
 }
 
@@ -242,7 +241,6 @@ TEST_CASE(
     "[integr][sort][sort-oneapi-gpu][sort-queue]")
 {
     auto selector = alpaka::onHost::makeDeviceSelector(alpaka::api::oneApi, alpaka::deviceKind::intelGpu);
-    requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
-    auto device = selector.makeDevice(0);
+    auto device = requireDeviceOrSkip(selector, "ALPAKAV_SORT_REQUIRE_ONEAPI_GPU", "OneApi Intel GPU device");
     runSyclEventChecks(device, "IntelGpu");
 }
