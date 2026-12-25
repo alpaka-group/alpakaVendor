@@ -41,7 +41,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${repo_root}"
 
 build_dir="build/${preset}"
-log_dir="build/logs/${preset}"
+log_dir="${repo_root}/build/logs/${preset}"
 jobs="${AVSORT_JOBS:-$(nproc 2>/dev/null || echo 2)}"
 mkdir -p "${log_dir}"
 
