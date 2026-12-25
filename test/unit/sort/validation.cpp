@@ -328,6 +328,25 @@ TEST_CASE("sort validation rejects invalid pitches", "[unit][sort][sort-layout]"
     alpaka::onHost::wait(queue);
     CHECK((singletonStorage == std::vector<int>{1, 2, 3}));
 
+    // A non-element-multiple pitch is accepted on a singleton axis because its stride is canonicalized to zero.
+    std::vector<int> singletonOddPitchStorage{3, 1, 2};
+    MockView<int, 2u, std::size_t, std::int64_t> singletonOddPitch{
+        singletonOddPitchStorage.data(),
+        alpaka::Vec<std::size_t, 2u>{1u, 3u},
+        alpaka::Vec<std::int64_t, 2u>{5, sizeof(int)}};
+    REQUIRE_NOTHROW(alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuSerial, singletonOddPitch));
+    alpaka::onHost::wait(queue);
+    CHECK((singletonOddPitchStorage == std::vector<int>{1, 2, 3}));
+
+    // A non-element-multiple pitch on a non-singleton outer axis is still rejected.
+    MockView<int, 2u, std::size_t, std::int64_t> nonMultipleOuterPitch{
+        storage.data(),
+        alpaka::Vec<std::size_t, 2u>{2u, 3u},
+        alpaka::Vec<std::int64_t, 2u>{5, sizeof(int)}};
+    CHECK_THROWS_AS(
+        alpaka::sort::onHost::sortAll(queue, alpaka::exec::cpuSerial, nonMultipleOuterPitch),
+        std::invalid_argument);
+
     // Misaligned data pointer for a nonempty view.
     std::vector<std::uint8_t> bytes(64u, 0u);
     MockView<int, 1u> misaligned{

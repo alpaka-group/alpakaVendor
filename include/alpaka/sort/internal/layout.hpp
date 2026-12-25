@@ -246,9 +246,12 @@ namespace alpaka::sort::internal
             }
         }
 
-        // V2c: pitch divisibility.
+        // V2c: pitch divisibility. Singleton and zero-extent axes are canonicalized to zero stride below, so their
+        // pitch carries no element alignment requirement.
         for(std::size_t axis = 0u; axis < rank; ++axis)
         {
+            if(extents[axis] <= 1u)
+                continue;
             auto const pitch = pitchesVec[axis];
             std::uint64_t const pitch64 = static_cast<std::uint64_t>(pitch);
             if(pitch64 % static_cast<std::uint64_t>(sizeof(Element)) != 0u)
