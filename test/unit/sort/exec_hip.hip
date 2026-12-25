@@ -281,7 +281,11 @@ TEST_CASE("sort gpuHip omitted executor and anyExecutor resolution", "[unit][sor
             device,
             queue,
             alpaka::exec::gpuHip,
-            [&]() { CHECK(recorder.records.back().backend == alpaka::sort::internal::testing::Backend::rocThrust); });
+            [&](auto expectedBackend)
+            {
+                REQUIRE(!recorder.records.empty());
+                CHECK(recorder.records.back().backend == expectedBackend);
+            });
     }
     REQUIRE(!recorder.records.empty());
     for(auto const& record : recorder.records)

@@ -96,6 +96,12 @@ list(REMOVE_DUPLICATES prefix_path)
 
 set(consumer_args "-DALPAKAV_CONSUMER_BACKEND=${CONSUMER_BACKEND}")
 
+if(CONSUMER_BACKEND STREQUAL "tbb")
+    # Make the installed package consumer resolve the omitted default executor to CpuTbbBlocks instead of an
+    # unbacked CpuOmpBlocks.
+    list(APPEND consumer_args "-Dalpaka_DEP_OMP=OFF")
+endif()
+
 alpakav_read_cache_entry(CMAKE_CXX_COMPILER cxx_compiler)
 if(cxx_compiler)
     list(APPEND consumer_args "-DCMAKE_CXX_COMPILER=${cxx_compiler}")

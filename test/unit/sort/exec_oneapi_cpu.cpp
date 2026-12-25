@@ -14,6 +14,7 @@
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #if !defined(ALPAKA_LANG_ONEAPI) || !ALPAKA_LANG_ONEAPI
@@ -109,6 +110,106 @@ TEST_CASE("sort oneDpl device policy rejects out-of-order queue", "[unit][sort][
                "event dependencies, which are not implemented.");
     }
     CHECK(threw);
+
+    // Dispatch entry points reject an out-of-order queue before path selection or workspace allocation. An alpaka
+    // queue is always constructed in-order, so wrap the real queue and expose the out-of-order native handle to the
+    // dispatch template.
+    {
+        using Queue = std::remove_cvref_t<decltype(queue)>;
+
+        struct OutOfOrderAlpakaQueue : Queue
+        {
+            sycl::queue outOfOrder;
+
+            OutOfOrderAlpakaQueue(Queue const& base, sycl::queue native) : Queue{base}, outOfOrder{std::move(native)}
+            {
+            }
+
+            [[nodiscard]] sycl::queue getNativeHandle() const noexcept
+            {
+                return outOfOrder;
+            }
+        };
+
+        OutOfOrderAlpakaQueue wrapped{queue, outOfOrderQueue};
+        using namespace alpaka::sort::internal;
+        auto hostDevice = alpaka::onHost::makeHostDevice();
+        std::vector<int> keyValues{3, 1, 2};
+        std::vector<int> valueValues{0, 1, 2};
+        std::vector<std::uint32_t> indexValues(3u, 0u);
+        auto keyView = alpaka::makeView(hostDevice, keyValues.data(), Vec1{3u});
+        auto valueView = alpaka::makeView(hostDevice, valueValues.data(), Vec1{3u});
+        auto indexView = alpaka::makeView(hostDevice, indexValues.data(), Vec1{3u});
+        auto keyDescriptor = makeViewDescriptor<Access::writable>(keyView, "test", "keys");
+        auto valueDescriptor = makeViewDescriptor<Access::writable>(valueView, "test", "values");
+        auto indexDescriptor = makeViewDescriptor<Access::writable>(indexView, "test", "indices");
+        KeyValueDescriptor<decltype(keyDescriptor), decltype(valueDescriptor)> pairDescriptor{
+            keyDescriptor,
+            valueDescriptor};
+        ArgsortDescriptor<decltype(keyDescriptor), decltype(indexDescriptor)> sortIndexDescriptor{
+            keyDescriptor,
+            indexDescriptor};
+
+        OneApiRecorder recorder;
+        OneApiRecorder::active() = &recorder;
+        alpaka::sort::internal::testing::ScopedObserver observer{&OneApiRecorder::observe};
+        alpaka::sort::internal::testing::resetWorkspaceStats();
+        alpaka::sort::internal::testing::ScopedPathOverride force{
+            alpaka::sort::internal::testing::PathOverride::forcePacking};
+        auto const requiredMessage = std::string{
+            "alpaka::sort: OneApi backend requires an in-order sycl::queue; an out-of-order queue needs explicit "
+            "event dependencies, which are not implemented."};
+        auto expectRejected = [&](auto&& call)
+        {
+            bool rejected = false;
+            try
+            {
+                call();
+            }
+            catch(std::invalid_argument const& error)
+            {
+                rejected = true;
+                CHECK(std::string{error.what()} == requiredMessage);
+            }
+            CHECK(rejected);
+        };
+
+        expectRejected(
+            [&]()
+            {
+                oneapiDispatchSort<alpaka::deviceKind::Cpu>(
+                    wrapped,
+                    keyDescriptor,
+                    ScopeAll{},
+                    Stability::unstable,
+                    ComparatorWrapper<alpaka::sort::Less>{alpaka::sort::Less{}});
+            });
+        expectRejected(
+            [&]()
+            {
+                oneapiDispatchSortByKey<alpaka::deviceKind::Cpu>(
+                    wrapped,
+                    pairDescriptor,
+                    ScopeAll{},
+                    Stability::unstable,
+                    ComparatorWrapper<alpaka::sort::Less>{alpaka::sort::Less{}});
+            });
+        expectRejected(
+            [&]()
+            {
+                oneapiDispatchArgsort<alpaka::deviceKind::Cpu>(
+                    wrapped,
+                    sortIndexDescriptor,
+                    ScopeAll{},
+                    Stability::unstable,
+                    ComparatorWrapper<alpaka::sort::Less>{alpaka::sort::Less{}});
+            });
+
+        CHECK(recorder.records.empty());
+        auto const& stats = alpaka::sort::internal::testing::workspaceStats();
+        CHECK(stats.allocations.load() == 0u);
+        OneApiRecorder::active() = nullptr;
+    }
 }
 
 TEST_CASE("sort oneDpl oneapi cpu backend matrix sizes and distributions", "[unit][sort][sort-oneapi-cpu]")
@@ -176,8 +277,11 @@ TEST_CASE(
             device,
             queue,
             alpaka::exec::oneApi,
-            [&]()
-            { CHECK(recorder.records.back().backend == alpaka::sort::internal::testing::Backend::oneDplDevice); });
+            [&](auto expectedBackend)
+            {
+                REQUIRE(!recorder.records.empty());
+                CHECK(recorder.records.back().backend == expectedBackend);
+            });
         runBackendQueueOrdering(device, queue, alpaka::exec::oneApi);
     }
     for(auto const& record : recorder.records)

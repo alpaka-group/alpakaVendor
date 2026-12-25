@@ -375,6 +375,7 @@ TEST_CASE("sort cpuTbbBlocks omitted executor and anyExecutor resolution", "[uni
 {
     auto device = alpaka::onHost::makeHostDevice();
     auto queue = device.makeQueue();
+    using DefaultExec = std::decay_t<decltype(alpaka::onHost::defaultExecutor(queue.getDevice()))>;
     Recorder recorder;
     Recorder::active() = &recorder;
     {
@@ -383,11 +384,22 @@ TEST_CASE("sort cpuTbbBlocks omitted executor and anyExecutor resolution", "[uni
             device,
             queue,
             alpaka::exec::cpuTbbBlocks,
-            [&]() { CHECK(recorder.records.back().backend == alpaka::sort::internal::testing::Backend::thrustTbb); });
+            [&](auto expectedBackend)
+            {
+                REQUIRE(!recorder.records.empty());
+                CHECK(recorder.records.back().backend == expectedBackend);
+            });
     }
-    REQUIRE(!recorder.records.empty());
-    for(auto const& record : recorder.records)
-        CHECK(record.backend == alpaka::sort::internal::testing::Backend::thrustTbb);
+    if constexpr(defaultExecutorBackendBuilt<DefaultExec>())
+    {
+        REQUIRE(!recorder.records.empty());
+        for(auto const& record : recorder.records)
+            CHECK(record.backend == defaultExecutorBackend<DefaultExec>());
+    }
+    else
+    {
+        CHECK(recorder.records.empty());
+    }
     Recorder::active() = nullptr;
 }
 

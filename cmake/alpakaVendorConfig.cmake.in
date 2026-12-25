@@ -34,6 +34,18 @@ if(@alpakaV_SORT_ONEDPL@)
     endif()
     set(alpaka_DEP_ONEAPI ON CACHE BOOL "Enable the oneAPI alpaka dependency (required by alpakaVendor sort)." FORCE)
 endif()
+if(@alpakaV_SORT_THRUST_TBB@)
+    if(DEFINED alpaka_DEP_TBB AND NOT alpaka_DEP_TBB)
+        message(
+            FATAL_ERROR
+            "alpakaVendor was installed with TBB sorting (alpakaV_SORT_THRUST_TBB) and requires alpaka_DEP_TBB=ON "
+            "when finding alpaka so CpuTbbBlocks is supported. Remove -Dalpaka_DEP_TBB=OFF."
+        )
+    endif()
+    set(alpaka_DEP_TBB ON CACHE BOOL "Enable the TBB alpaka dependency (required by alpakaVendor sort)." FORCE)
+    # alpaka::host links TBB when alpaka_DEP_TBB is enabled, so TBB must be found before find_dependency(alpaka).
+    find_dependency(TBB CONFIG REQUIRED)
+endif()
 
 find_dependency(alpaka REQUIRED CONFIG)
 
@@ -82,7 +94,6 @@ endif()
 
 if(@alpakaV_SORT_THRUST_TBB@)
     find_dependency(Thrust REQUIRED CONFIG)
-    find_dependency(TBB CONFIG REQUIRED)
     if(NOT TARGET AlpakaSortThrustTBB)
         thrust_create_target(AlpakaSortThrustTBB HOST TBB DEVICE TBB)
     endif()

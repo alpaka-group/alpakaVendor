@@ -525,8 +525,11 @@ TEST_CASE("sort gpuCuda omitted executor and anyExecutor resolution", "[unit][so
             device,
             queue,
             alpaka::exec::gpuCuda,
-            [&]()
-            { CHECK(recorder.records.back().backend == alpaka::sort::internal::testing::Backend::thrustCuda); });
+            [&](auto expectedBackend)
+            {
+                REQUIRE(!recorder.records.empty());
+                CHECK(recorder.records.back().backend == expectedBackend);
+            });
     }
     REQUIRE(!recorder.records.empty());
     for(auto const& record : recorder.records)

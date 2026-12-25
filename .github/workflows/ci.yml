@@ -316,7 +316,9 @@ jobs:
           if [ "${SORT_BACKEND}" = "omp" ]; then
             CMAKE_FLAGS="${CMAKE_FLAGS} -DalpakaV_SORT_THRUST_OMP=ON"
           elif [ "${SORT_BACKEND}" = "tbb" ]; then
-            CMAKE_FLAGS="${CMAKE_FLAGS} -DalpakaV_SORT_THRUST_TBB=ON"
+            # TBB is the only built host sort backend on this row: disable OpenMP so the omitted default
+            # executor resolves to CpuTbbBlocks instead of an unbacked CpuOmpBlocks.
+            CMAKE_FLAGS="${CMAKE_FLAGS} -DalpakaV_SORT_THRUST_TBB=ON -Dalpaka_DEP_OMP=OFF"
           fi
           if [ "${{ matrix.config.compiler }}" = "icpx" ]; then
             if sycl-ls 2>/dev/null | grep -q '\[' && \

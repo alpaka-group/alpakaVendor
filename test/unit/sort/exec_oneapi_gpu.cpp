@@ -144,8 +144,11 @@ TEST_CASE(
             device,
             queue,
             alpaka::exec::oneApi,
-            [&]()
-            { CHECK(recorder.records.back().backend == alpaka::sort::internal::testing::Backend::oneDplDevice); });
+            [&](auto expectedBackend)
+            {
+                REQUIRE(!recorder.records.empty());
+                CHECK(recorder.records.back().backend == expectedBackend);
+            });
         runBackendQueueOrdering(device, queue, alpaka::exec::oneApi);
     }
     for(auto const& record : recorder.records)

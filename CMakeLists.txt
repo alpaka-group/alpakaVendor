@@ -102,6 +102,18 @@ if(alpakaV_SORT_THRUST_CUDA)
     set(alpaka_DEP_CUDA ON CACHE BOOL "Enable the CUDA alpaka dependency (required by alpakaV_SORT_THRUST_CUDA)." FORCE)
 endif()
 
+if(alpakaV_SORT_THRUST_TBB)
+    if(DEFINED alpaka_DEP_TBB AND NOT alpaka_DEP_TBB)
+        message(
+            FATAL_ERROR
+            "alpakaV_SORT_THRUST_TBB=ON requires alpaka_DEP_TBB=ON so the bundled alpaka supports CpuTbbBlocks and "
+            "the default executor can resolve to the TBB sorting backend. Remove -Dalpaka_DEP_TBB=OFF or disable "
+            "alpakaV_SORT_THRUST_TBB."
+        )
+    endif()
+    set(alpaka_DEP_TBB ON CACHE BOOL "Enable the TBB alpaka dependency (required by alpakaV_SORT_THRUST_TBB)." FORCE)
+endif()
+
 # ROCm location for the HIP Clang compiler (never hipcc); expose as a cache variable instead of a hardcoded path.
 if(alpakaV_SORT_ROCTHRUST)
     set(alpakaV_ROCM_PATH

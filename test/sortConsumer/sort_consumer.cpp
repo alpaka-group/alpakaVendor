@@ -8,8 +8,12 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <iostream>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
 #include <vector>
 
 #if !defined(ALPAKAV_SORT) || !ALPAKAV_SORT
@@ -72,6 +76,54 @@ int main()
             return 1;
         }
         std::cout << "sort_consumer: tbb=ok\n";
+    }
+
+    // The consumer harness configures alpaka_DEP_OMP=OFF for the TBB backend so the omitted default executor
+    // resolves to CpuTbbBlocks.
+    {
+        using DefaultExec = std::decay_t<decltype(alpaka::onHost::defaultExecutor(queue.getDevice()))>;
+        if constexpr(std::same_as<DefaultExec, alpaka::exec::CpuTbbBlocks>)
+        {
+            std::array<int, 6> storage{9, 2, 7, 4, 8, 3};
+            auto view = alpaka::makeView(device, storage.data(), Vec1{storage.size()});
+            alpaka::sort::onHost::sort(queue, view);
+            alpaka::onHost::wait(queue);
+            if(!checkSortedHost(storage))
+            {
+                std::cerr << "sort_consumer: omitted-executor TBB sort failed\n";
+                return 1;
+            }
+            std::cout << "sort_consumer: tbb-omitted=ok\n";
+        }
+        else
+        {
+            // Without the CpuTbbBlocks default the omitted call must reject with an actionable diagnostic
+            // instead of silently selecting an executor without a built sorting backend.
+            std::array<int, 6> storage{9, 2, 7, 4, 8, 3};
+            auto view = alpaka::makeView(device, storage.data(), Vec1{storage.size()});
+            bool rejected = false;
+            try
+            {
+                alpaka::sort::onHost::sort(queue, view);
+            }
+            catch(std::invalid_argument const& error)
+            {
+                rejected = true;
+                std::string const message{error.what()};
+                if(message.find("alpakaV_SORT_THRUST_TBB") == std::string::npos
+                   && message.find("alpakaV_SORT_THRUST_OMP") == std::string::npos)
+                {
+                    std::cerr << "sort_consumer: unexpected omitted-executor diagnostic: " << message << '\n';
+                    return 1;
+                }
+            }
+            if(!rejected)
+            {
+                std::cerr << "sort_consumer: omitted executor unexpectedly succeeded without a built TBB default\n";
+                return 1;
+            }
+            std::cout << "sort_consumer: tbb-omitted-actionable-reject=ok\n";
+        }
     }
 #endif
 

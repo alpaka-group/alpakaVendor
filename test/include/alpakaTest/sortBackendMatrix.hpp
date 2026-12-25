@@ -683,7 +683,57 @@ namespace alpakaVendor::test::sort
         }
     }
 
-    /** Omitted executor and anyExecutor resolve through alpaka::onHost::defaultExecutor on one backend. */
+    /** Backend that serves an alpaka default executor for the host API. */
+    template<typename T_Exec>
+    [[nodiscard]] constexpr auto defaultExecutorBackend()
+    {
+        using alpaka::sort::internal::testing::Backend;
+        if constexpr(std::same_as<T_Exec, alpaka::exec::CpuSerial>)
+            return Backend::stdSerial;
+        else if constexpr(std::same_as<T_Exec, alpaka::exec::CpuOmpBlocks>)
+            return Backend::thrustOmp;
+        else if constexpr(std::same_as<T_Exec, alpaka::exec::CpuTbbBlocks>)
+            return Backend::thrustTbb;
+        else if constexpr(std::same_as<T_Exec, alpaka::exec::GpuCuda>)
+            return Backend::thrustCuda;
+        else if constexpr(std::same_as<T_Exec, alpaka::exec::GpuHip>)
+            return Backend::rocThrust;
+        else
+            return Backend::oneDplDevice;
+    }
+
+    /** Whether the default executor has a sorting backend in this build. */
+    template<typename T_Exec>
+    [[nodiscard]] consteval bool defaultExecutorBackendBuilt()
+    {
+        if constexpr(std::same_as<T_Exec, alpaka::exec::CpuSerial>)
+            return true;
+        else if constexpr(std::same_as<T_Exec, alpaka::exec::CpuOmpBlocks>)
+            return ALPAKAV_HAS_SORT_THRUST_OMP == 1;
+        else if constexpr(std::same_as<T_Exec, alpaka::exec::CpuTbbBlocks>)
+            return ALPAKAV_HAS_SORT_THRUST_TBB == 1;
+        else
+            return true;
+    }
+
+    /** CMake option that enables the sorting backend for the default executor. */
+    template<typename T_Exec>
+    [[nodiscard]] constexpr char const* defaultExecutorRequiredOption()
+    {
+        if constexpr(std::same_as<T_Exec, alpaka::exec::CpuOmpBlocks>)
+            return "alpakaV_SORT_THRUST_OMP";
+        else if constexpr(std::same_as<T_Exec, alpaka::exec::CpuTbbBlocks>)
+            return "alpakaV_SORT_THRUST_TBB";
+        else
+            return "alpakaV_SORT";
+    }
+
+    /** Omitted executor and anyExecutor resolve through alpaka::onHost::defaultExecutor on one backend.
+     *
+     * The resolved default executor determines the expectation: a built backend must succeed and emit its own
+     * record; an enabled default executor without a built sorting backend must reject with the actionable
+     * std::invalid_argument naming the required CMake option and emit no record.
+     */
     template<typename T_Device, typename T_Queue, typename T_Exec, typename T_CheckBackend>
     void runBackendOmittedAndAnyExecutor(
         T_Device const& device,
@@ -694,62 +744,144 @@ namespace alpakaVendor::test::sort
         using Vec1 = alpaka::Vec<std::size_t, 1u>;
         using Vec2 = alpaka::Vec<std::size_t, 2u>;
         using DefaultExec = std::decay_t<decltype(alpaka::onHost::defaultExecutor(queue.getDevice()))>;
-        bool const defaultMatches = std::same_as<DefaultExec, T_Exec>;
+        [[maybe_unused]] auto checkResolved = [&]() { checkBackend(defaultExecutorBackend<DefaultExec>()); };
 
+        if constexpr(defaultExecutorBackendBuilt<DefaultExec>())
         {
-            std::vector<int> values{5, 2, 4, 1, 3};
-            auto buffer = allocCount<int>(device, values.size());
-            uploadValues(device, queue, buffer, values);
-            auto view = alpaka::makeView(device, buffer.data(), Vec1{values.size()});
-            alpaka::sort::onHost::sort(queue, view);
-            alpaka::onHost::wait(queue);
-            CHECK(readFromDevice(queue, device, buffer.data(), values.size()) == std::vector<int>{1, 2, 3, 4, 5});
-            if(defaultMatches)
-                checkBackend();
+            {
+                std::vector<int> values{5, 2, 4, 1, 3};
+                auto buffer = allocCount<int>(device, values.size());
+                uploadValues(device, queue, buffer, values);
+                auto view = alpaka::makeView(device, buffer.data(), Vec1{values.size()});
+                alpaka::sort::onHost::sort(queue, view);
+                alpaka::onHost::wait(queue);
+                CHECK(readFromDevice(queue, device, buffer.data(), values.size()) == std::vector<int>{1, 2, 3, 4, 5});
+                checkResolved();
+            }
+            {
+                std::vector<int> keys{2, 1, 2, 1};
+                std::vector<int> values{0, 1, 2, 3};
+                auto keyBuffer = allocCount<int>(device, keys.size());
+                auto valueBuffer = allocCount<int>(device, values.size());
+                uploadValues(device, queue, keyBuffer, keys);
+                uploadValues(device, queue, valueBuffer, values);
+                auto keyView = alpaka::makeView(device, keyBuffer.data(), Vec1{keys.size()});
+                auto valueView = alpaka::makeView(device, valueBuffer.data(), Vec1{values.size()});
+                alpaka::sort::onHost::stableSortByKey(queue, alpaka::exec::anyExecutor, keyView, valueView);
+                alpaka::onHost::wait(queue);
+                CHECK(readFromDevice(queue, device, keyBuffer.data(), keys.size()) == std::vector<int>{1, 1, 2, 2});
+                CHECK(
+                    readFromDevice(queue, device, valueBuffer.data(), values.size()) == std::vector<int>{1, 3, 0, 2});
+                checkResolved();
+            }
+            {
+                std::vector<int> keys{40, 10, 30, 10};
+                std::vector<std::uint32_t> indices(4u, 0u);
+                auto keyBuffer = allocCount<int>(device, keys.size());
+                auto indexBuffer = allocCount<std::uint32_t>(device, indices.size());
+                uploadValues(device, queue, keyBuffer, keys);
+                uploadValues(device, queue, indexBuffer, indices);
+                auto keyView = alpaka::makeView(device, keyBuffer.data(), Vec1{keys.size()});
+                auto indexView = alpaka::makeView(device, indexBuffer.data(), Vec1{indices.size()});
+                alpaka::sort::onHost::stableArgsort(queue, keyView, indexView);
+                alpaka::onHost::wait(queue);
+                CHECK(
+                    readFromDevice(queue, device, indexBuffer.data(), indices.size())
+                    == std::vector<std::uint32_t>{1u, 3u, 2u, 0u});
+                checkResolved();
+            }
+            {
+                std::vector<int> values{9, 2, 7, 4, 8, 3};
+                auto buffer = allocCount<int>(device, values.size());
+                uploadValues(device, queue, buffer, values);
+                auto view = alpaka::makeView(device, buffer.data(), Vec2{2u, 3u});
+                alpaka::sort::onHost::sortAlong(queue, view, alpaka::sort::Axis<1>{});
+                alpaka::onHost::wait(queue);
+                CHECK(
+                    readFromDevice(queue, device, buffer.data(), values.size()) == std::vector<int>{2, 7, 9, 3, 4, 8});
+                checkResolved();
+            }
         }
+        else
         {
-            std::vector<int> keys{2, 1, 2, 1};
-            std::vector<int> values{0, 1, 2, 3};
-            auto keyBuffer = allocCount<int>(device, keys.size());
-            auto valueBuffer = allocCount<int>(device, values.size());
-            uploadValues(device, queue, keyBuffer, keys);
-            uploadValues(device, queue, valueBuffer, values);
-            auto keyView = alpaka::makeView(device, keyBuffer.data(), Vec1{keys.size()});
-            auto valueView = alpaka::makeView(device, valueBuffer.data(), Vec1{values.size()});
-            alpaka::sort::onHost::stableSortByKey(queue, alpaka::exec::anyExecutor, keyView, valueView);
-            alpaka::onHost::wait(queue);
-            CHECK(readFromDevice(queue, device, keyBuffer.data(), keys.size()) == std::vector<int>{1, 1, 2, 2});
-            CHECK(readFromDevice(queue, device, valueBuffer.data(), values.size()) == std::vector<int>{1, 3, 0, 2});
-            if(defaultMatches)
-                checkBackend();
-        }
-        {
-            std::vector<int> keys{40, 10, 30, 10};
-            std::vector<std::uint32_t> indices(4u, 0u);
-            auto keyBuffer = allocCount<int>(device, keys.size());
-            auto indexBuffer = allocCount<std::uint32_t>(device, indices.size());
-            uploadValues(device, queue, keyBuffer, keys);
-            uploadValues(device, queue, indexBuffer, indices);
-            auto keyView = alpaka::makeView(device, keyBuffer.data(), Vec1{keys.size()});
-            auto indexView = alpaka::makeView(device, indexBuffer.data(), Vec1{indices.size()});
-            alpaka::sort::onHost::stableArgsort(queue, keyView, indexView);
-            alpaka::onHost::wait(queue);
-            CHECK(
-                readFromDevice(queue, device, indexBuffer.data(), indices.size())
-                == std::vector<std::uint32_t>{1u, 3u, 2u, 0u});
-            if(defaultMatches)
-                checkBackend();
-        }
-        {
-            std::vector<int> values{9, 2, 7, 4, 8, 3};
-            auto buffer = allocCount<int>(device, values.size());
-            uploadValues(device, queue, buffer, values);
-            auto view = alpaka::makeView(device, buffer.data(), Vec2{2u, 3u});
-            alpaka::sort::onHost::sortAlong(queue, view, alpaka::sort::Axis<1>{});
-            alpaka::onHost::wait(queue);
-            CHECK(readFromDevice(queue, device, buffer.data(), values.size()) == std::vector<int>{2, 7, 9, 3, 4, 8});
-            if(defaultMatches)
-                checkBackend();
+            // The alpaka default executor is enabled but its sorting backend was not built. Omitted and anyExecutor
+            // resolution must not silently select another backend or allocate workspace; it must throw the
+            // actionable diagnostic naming the required CMake option and emit no dispatch record.
+            char const* const requiredOption = defaultExecutorRequiredOption<DefaultExec>();
+            auto expectUnavailable = [&](auto&& call)
+            {
+                try
+                {
+                    call();
+                    FAIL("expected omitted executor resolution to reject the missing sorting backend");
+                }
+                catch(std::invalid_argument const& error)
+                {
+                    CHECK_THAT(std::string{error.what()}, Catch::Matchers::ContainsSubstring(requiredOption));
+                }
+            };
+
+            {
+                std::vector<int> values{5, 2, 4, 1, 3};
+                auto buffer = allocCount<int>(device, values.size());
+                uploadValues(device, queue, buffer, values);
+                auto view = alpaka::makeView(device, buffer.data(), Vec1{values.size()});
+                expectUnavailable([&]() { alpaka::sort::onHost::sort(queue, view); });
+                expectUnavailable([&]() { alpaka::sort::onHost::sort(queue, alpaka::exec::anyExecutor, view); });
+                alpaka::onHost::wait(queue);
+                CHECK(readFromDevice(queue, device, buffer.data(), values.size()) == values);
+            }
+            {
+                std::vector<int> keys{2, 1, 2, 1};
+                std::vector<int> values{0, 1, 2, 3};
+                auto keyBuffer = allocCount<int>(device, keys.size());
+                auto valueBuffer = allocCount<int>(device, values.size());
+                uploadValues(device, queue, keyBuffer, keys);
+                uploadValues(device, queue, valueBuffer, values);
+                auto keyView = alpaka::makeView(device, keyBuffer.data(), Vec1{keys.size()});
+                auto valueView = alpaka::makeView(device, valueBuffer.data(), Vec1{values.size()});
+                expectUnavailable([&]() { alpaka::sort::onHost::stableSortByKey(queue, keyView, valueView); });
+                expectUnavailable(
+                    [&]()
+                    { alpaka::sort::onHost::stableSortByKey(queue, alpaka::exec::anyExecutor, keyView, valueView); });
+                alpaka::onHost::wait(queue);
+                CHECK(readFromDevice(queue, device, keyBuffer.data(), keys.size()) == keys);
+                CHECK(readFromDevice(queue, device, valueBuffer.data(), values.size()) == values);
+            }
+            {
+                std::vector<int> keys{40, 10, 30, 10};
+                std::vector<std::uint32_t> indices(4u, 0u);
+                auto keyBuffer = allocCount<int>(device, keys.size());
+                auto indexBuffer = allocCount<std::uint32_t>(device, indices.size());
+                uploadValues(device, queue, keyBuffer, keys);
+                uploadValues(device, queue, indexBuffer, indices);
+                auto keyView = alpaka::makeView(device, keyBuffer.data(), Vec1{keys.size()});
+                auto indexView = alpaka::makeView(device, indexBuffer.data(), Vec1{indices.size()});
+                expectUnavailable([&]() { alpaka::sort::onHost::stableArgsort(queue, keyView, indexView); });
+                expectUnavailable(
+                    [&]()
+                    { alpaka::sort::onHost::stableArgsort(queue, alpaka::exec::anyExecutor, keyView, indexView); });
+                alpaka::onHost::wait(queue);
+                CHECK(readFromDevice(queue, device, indexBuffer.data(), indices.size()) == indices);
+            }
+            {
+                std::vector<int> values{9, 2, 7, 4, 8, 3};
+                auto buffer = allocCount<int>(device, values.size());
+                uploadValues(device, queue, buffer, values);
+                auto view = alpaka::makeView(device, buffer.data(), Vec2{2u, 3u});
+                expectUnavailable([&]() { alpaka::sort::onHost::sortAlong(queue, view, alpaka::sort::Axis<1>{}); });
+                expectUnavailable(
+                    [&]()
+                    {
+                        alpaka::sort::onHost::sortAlong(
+                            queue,
+                            alpaka::exec::anyExecutor,
+                            view,
+                            alpaka::sort::Axis<1>{});
+                    });
+                alpaka::onHost::wait(queue);
+                CHECK(readFromDevice(queue, device, buffer.data(), values.size()) == values);
+            }
         }
         (void) exec;
     }
