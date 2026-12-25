@@ -280,12 +280,16 @@ The CTest labels are ``sort``, ``sort-serial``, ``sort-omp``,
 separate consumer with ``find_package(alpakaVendor CONFIG)``, builds it and
 runs it.
 
-Device tests skip with Catch2 ``SKIP`` when no device is visible in developer
-runs. Acceptance runs set ``alpakaV_SORT_REQUIRE_DEVICES=ON`` at configure time
-or set ``ALPAKAV_SORT_REQUIRE_CUDA``, ``ALPAKAV_SORT_REQUIRE_HIP``,
+Device tests skip with Catch2 ``SKIP`` in developer runs when no device is
+visible or when a device is enumerated but cannot be initialised, in the latter
+case with the reported exception message. Acceptance runs set
+``alpakaV_SORT_REQUIRE_DEVICES=ON`` at configure time or set
+``ALPAKAV_SORT_REQUIRE_CUDA``, ``ALPAKAV_SORT_REQUIRE_HIP``,
 ``ALPAKAV_SORT_REQUIRE_ONEAPI_CPU`` or ``ALPAKAV_SORT_REQUIRE_ONEAPI_GPU`` in
-the environment, which turns a missing device into a test failure. The device
-presets enable the CMake switch.
+the environment, which turns a missing or unusable device into a test failure.
+The device presets enable the CMake switch. The standalone consumer binaries
+catch the same initialisation exception, print it on stderr and exit with the
+skip code 2.
 
 Known limitations
 -----------------
