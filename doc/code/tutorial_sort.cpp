@@ -24,7 +24,7 @@ namespace
     struct NaNLastLess
     {
         template<typename T>
-        bool operator()(T const& a, T const& b) const
+        ALPAKA_FN_HOST_ACC bool operator()(T const& a, T const& b) const
         {
             bool const aNaN = a != a;
             bool const bNaN = b != b;

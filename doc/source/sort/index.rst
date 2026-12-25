@@ -257,6 +257,13 @@ The repository ships sorting configure, build and test presets:
 - ``rel-sort-cuda-omp`` for CUDA with host OpenMP;
 - ``rel-sort-hip`` for rocThrust.
 
+``rel-sort-hip`` requires a ROCm installation and the ROCm Clang HIP
+compiler, never the ``hipcc`` wrapper. The preset passes ``alpakaV_ROCM_PATH``
+from the ``ROCM_PATH`` environment variable and derives ``CMAKE_HIP_COMPILER``
+from it. Export ``ROCM_PATH`` before configuring, or supply
+``-DalpakaV_ROCM_PATH=<rocm root>`` or
+``-DCMAKE_HIP_COMPILER=<rocm root>/llvm/bin/clang++`` explicitly.
+
 The runner script configures, builds and runs a CTest label and stores logs,
 tool versions and JUnit output:
 
@@ -314,6 +321,12 @@ Known limitations
 - The pinned alpaka package is not relocatable. The install-and-consume test
   rewrites its install-root variables inside the temporary prefix as a
   test-only workaround and does not prove arbitrary repackaging.
+- Paired-operand overlap validation compares bounding byte intervals. Disjoint
+  interleaved key/value or key/index views, for example elements alternating
+  between two arrays, are conservatively rejected even when the individual
+  elements do not intersect.
+- Device runtime failure injection is untested. Metadata and validation
+  failures are the synchronous failure surface covered by the test suite.
 - Device correctness tests are compiled and executed by the backend presets
   and remote jobs. In an environment without a CUDA, HIP or oneAPI toolchain,
   only the host backends can be validated locally.

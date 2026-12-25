@@ -650,6 +650,7 @@
       "inherits": [
         "sort-base"
       ],
+      "description": "rocThrust HIP backend. Requires ROCM_PATH in the environment or -DalpakaV_ROCM_PATH=<rocm root> / -DCMAKE_HIP_COMPILER=<rocm root>/llvm/bin/clang++ (never hipcc).",
       "cacheVariables": {
         "alpakaV_SORT_REQUIRE_DEVICES": "ON",
         "CMAKE_CXX_COMPILER": "clang++",
@@ -658,7 +659,8 @@
         "alpaka_DEP_HIP": "ON",
         "alpaka_DEP_OMP": "OFF",
         "alpaka_DEP_HWLOC": "OFF",
-        "alpakaV_SORT_ROCTHRUST": "ON"
+        "alpakaV_SORT_ROCTHRUST": "ON",
+        "alpakaV_ROCM_PATH": "$env{ROCM_PATH}"
       }
     }
   ],
