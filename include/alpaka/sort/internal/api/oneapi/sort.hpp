@@ -458,6 +458,8 @@ namespace alpaka::sort::internal
         Stability stability,
         ComparatorWrapper<T_Compare> compare)
     {
+        // Reject an out-of-order queue before path selection or workspace allocation.
+        oneapi_device::requireInOrderQueue(queue.getNativeHandle());
         using Traits = BackendTraits<OneDplBackendTag>;
         using Info = OneDplBackendInfo;
         std::uintptr_t const nativeHandle = testing::nativeHandleToken(queue.get());
@@ -551,7 +553,6 @@ namespace alpaka::sort::internal
         queue.enqueueNativeFn(
             [=](sycl::queue nq) -> sycl::event
             {
-                oneapi_device::requireInOrderQueue(nq);
                 auto policy = oneapi::dpl::execution::make_device_policy(nq);
                 if constexpr(T_Scope::isAlong)
                     oneapi_device::executeSortAlong<T_Scope::axis>(
@@ -583,6 +584,8 @@ namespace alpaka::sort::internal
         Stability stability,
         ComparatorWrapper<T_Compare> compare)
     {
+        // Reject an out-of-order queue before path selection or workspace allocation.
+        oneapi_device::requireInOrderQueue(queue.getNativeHandle());
         using Traits = BackendTraits<OneDplBackendTag>;
         using Info = OneDplBackendInfo;
         std::uintptr_t const nativeHandle = testing::nativeHandleToken(queue.get());
@@ -682,7 +685,6 @@ namespace alpaka::sort::internal
         queue.enqueueNativeFn(
             [=](sycl::queue nq) -> sycl::event
             {
-                oneapi_device::requireInOrderQueue(nq);
                 auto policy = oneapi::dpl::execution::make_device_policy(nq);
                 if constexpr(T_Scope::isAlong)
                     oneapi_device::executeSortByKeyAlong<T_Scope::axis>(
@@ -714,6 +716,8 @@ namespace alpaka::sort::internal
         Stability stability,
         ComparatorWrapper<T_Compare> compare)
     {
+        // Reject an out-of-order queue before path selection or workspace allocation.
+        oneapi_device::requireInOrderQueue(queue.getNativeHandle());
         using Traits = BackendTraits<OneDplBackendTag>;
         using Info = OneDplBackendInfo;
         std::uintptr_t const nativeHandle = testing::nativeHandleToken(queue.get());
@@ -748,7 +752,6 @@ namespace alpaka::sort::internal
                 queue.enqueueNativeFn(
                     [indices = descriptor.indices](sycl::queue nq) -> sycl::event
                     {
-                        oneapi_device::requireInOrderQueue(nq);
                         oneapi_device::executeTrivialIndexZero<T_Scope>(nq, indices);
                         return oneapi_device::submitCompletionMarker(nq);
                     });
@@ -797,7 +800,6 @@ namespace alpaka::sort::internal
                 queue.enqueueNativeFn(
                     [indices = descriptor.indices](sycl::queue nq) -> sycl::event
                     {
-                        oneapi_device::requireInOrderQueue(nq);
                         oneapi_device::executeTrivialIndexZero<T_Scope>(nq, indices);
                         return oneapi_device::submitCompletionMarker(nq);
                     });
@@ -882,7 +884,6 @@ namespace alpaka::sort::internal
         queue.enqueueNativeFn(
             [=](sycl::queue nq) -> sycl::event
             {
-                oneapi_device::requireInOrderQueue(nq);
                 auto policy = oneapi::dpl::execution::make_device_policy(nq);
                 if constexpr(T_Scope::isAlong)
                     oneapi_device::executeArgsortAlong<T_Scope::axis>(
