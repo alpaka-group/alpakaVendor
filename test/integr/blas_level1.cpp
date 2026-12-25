@@ -256,7 +256,7 @@ TEMPLATE_LIST_TEST_CASE("BLAS level1 dotc conjugated dot product", "[integr][bla
             CHECK(dotcS.data()[0].imag() == Catch::Approx(expected.imag()).epsilon(1e-12));
         }
 
-        // Leading offset: alpaka3 1D views are always contiguous (their reported element pitch is the element size),
+        // Leading offset: alpaka 1D views are always contiguous (their reported element pitch is the element size),
         // so BLAS increments exposed through the descriptor are always 1. A view with a nonzero starting offset must
         // still honor its shifted base pointer; this guards the descriptor base-pointer forwarding used for n = 1 and
         // for the acceptance example below. Non-unit 1D strides are not expressible through alpaka 1D MdSpan views.
