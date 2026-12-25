@@ -3,12 +3,12 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 
-cmake_minimum_required(VERSION 3.25)
+cmake_minimum_required(VERSION 3.25.2)
 
 project(
     alpakaVendor
     VERSION 0.1.0
-    DESCRIPTION "Header-only vendor FFT and BLAS abstractions on top of alpaka3."
+    DESCRIPTION "Header-only vendor FFT and BLAS abstractions on top of alpaka."
     HOMEPAGE_URL "https://github.com/alpaka-group/alpakaVendor"
     LANGUAGES CXX
 )
@@ -38,15 +38,15 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/alpaka3/CMakeLists.txt")
-    add_subdirectory(extern/alpaka3)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/alpaka/CMakeLists.txt")
+    add_subdirectory(extern/alpaka)
 else()
     FetchContent_Declare(
-        alpaka3
-        GIT_REPOSITORY https://github.com/alpaka-group/alpaka3.git
-        GIT_TAG e91f6f4d8d1da321a6423a8ad5b4954562c57a9a
+        alpaka
+        GIT_REPOSITORY https://github.com/alpaka-group/alpaka.git
+        GIT_TAG af77bd85f8df8ef814f03cc0cb4803c1f9d1b162
     )
-    FetchContent_MakeAvailable(alpaka3)
+    FetchContent_MakeAvailable(alpaka)
 endif()
 
 if(alpakaV_DEP_FFTW)

@@ -20,7 +20,7 @@ namespace
 {
     /** Minimal 1-D view stub exposing a configurable byte pitch.
      *
-     * alpaka3 normalizes the innermost byte pitch of every MdSpan to ``sizeof(value_type)``, so a real 1-D view can
+     * alpaka normalizes the innermost byte pitch of every MdSpan to ``sizeof(value_type)``, so a real 1-D view can
      * never report a non-element-multiple pitch. This stub mimics the byte pitch a padded/adapted 1-D view would
      * report so the vector x-axis divisibility check can be exercised. It only needs the accessors that
      * ``makeVectorDescriptor`` uses.

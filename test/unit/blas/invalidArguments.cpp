@@ -208,7 +208,7 @@ TEMPLATE_LIST_TEST_CASE(
 
         // Misaligned pitch: the descriptor layer must reject a byte pitch that is not a whole multiple of the
         // element size instead of silently truncating the element stride. The innermost (x/column and vector) axes
-        // are exercised with configurable-pitch stub views in helpers.cpp because alpaka3 normalizes the innermost
+        // are exercised with configurable-pitch stub views in helpers.cpp because alpaka normalizes the innermost
         // MdSpan pitch to sizeof(value_type); the outer row/batch axes are real MdSpan pitches here.
         auto misalignedStorage = alpaka::onHost::allocUnified<float>(device, 64u);
         auto rowPitch = alpaka::makeMdSpan(

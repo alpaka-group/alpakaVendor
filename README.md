@@ -63,7 +63,7 @@ alpaka::onHost::wait(queue);
 ## Requirements
 
 - C++20 compiler (GCC 11+, Clang 14+, nvcc 12+, icpx 2025.0+)
-- CMake 3.25+
+- CMake 3.25.2+
 - [alpaka 3.x](https://github.com/alpaka-group/alpaka)
 - [FFTW 3.x](http://www.fftw.org/) and OpenBLAS (for CPU backends)
 - CUDA Toolkit with cuFFT/cuBLAS (for NVIDIA GPU backends, optional)

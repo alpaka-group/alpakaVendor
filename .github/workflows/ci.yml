@@ -115,14 +115,14 @@ jobs:
           - { compiler: clang, version: "21", cuda: "no", hip: "no", container: "ubuntu:24.04", sanitizer: "ubsan",
               env: { APCI_DEVICE_COMPILER: clang@21, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON } }
           - { compiler: gcc, version: "15", cuda: "no", hip: "no", container: "gcc:15.1.0", sanitizer: "asan",
-              env: { APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE: 3.25.1, APCI_RUN_CTEST: ON } }
+              env: { APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE: 3.25.2, APCI_RUN_CTEST: ON } }
           - { compiler: gcc, version: "15", cuda: "no", hip: "no", container: "gcc:15.1.0", sanitizer: "tsan",
               container_options: "--security-opt seccomp=unconfined",
-              env: { APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE: 3.25.1, APCI_RUN_CTEST: ON } }
+              env: { APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE: 3.25.2, APCI_RUN_CTEST: ON } }
           - { compiler: gcc, version: "15", cuda: "no", hip: "no", container: "gcc:15.1.0", sanitizer: "lsan",
-              env: { APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE: 3.25.1, APCI_RUN_CTEST: ON } }
+              env: { APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE: 3.25.2, APCI_RUN_CTEST: ON } }
           - { compiler: gcc, version: "15", cuda: "no", hip: "no", container: "gcc:15.1.0", sanitizer: "ubsan",
-              env: { APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE: 3.25.1, APCI_RUN_CTEST: ON } }
+              env: { APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE: 3.25.2, APCI_RUN_CTEST: ON } }
           # Intel oneAPI SYCL CPU
           - { compiler: icpx, version: "2025.1", cuda: "no", hip: "no", container: "intel/oneapi-hpckit:2025.1.3-0-devel-ubuntu24.04",
               env: { APCI_DEVICE_COMPILER: icpx@2025.1, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON } }

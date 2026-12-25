@@ -253,7 +253,7 @@ namespace alpaka::fft::onHost
 
     /** Factory function to create a PlanBuilder with the given extents.
      *
-     * Equivalent to `PlanBuilder<T_Value, T_Extents>{extents}` but shorter and more consistent with alpaka3
+     * Equivalent to `PlanBuilder<T_Value, T_Extents>{extents}` but shorter and more consistent with alpaka
      * naming conventions.
      */
     template<typename T_Value, alpaka::concepts::Vector T_Extents = alpaka::fft::Extents<uint32_t, 1u>>
