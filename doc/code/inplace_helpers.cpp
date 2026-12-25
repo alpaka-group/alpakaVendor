@@ -10,6 +10,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <exception>
 #include <type_traits>
 
 
@@ -24,7 +25,17 @@ TEMPLATE_LIST_TEST_CASE("Padding helpers", "[doc][inplace][helpers]", TestBacken
     auto devSelector = alpaka::onHost::makeDeviceSelector(deviceSpec);
     if(!devSelector.isAvailable())
         SKIP("No device available for selected backend.");
-    auto device = devSelector.makeDevice(0);
+    auto device = [&]
+    {
+        try
+        {
+            return devSelector.makeDevice(0);
+        }
+        catch(std::exception const& e)
+        {
+            SKIP(e.what());
+        }
+    }();
 
     using namespace alpaka::fft;
 

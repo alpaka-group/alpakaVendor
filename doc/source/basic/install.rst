@@ -7,7 +7,7 @@ Requirements
 ------------
 
 - C++20 compiler (GCC 13+, Clang 16+, MSVC 2022+)
-- CMake 3.25 or later
+- CMake 3.25.2 or later
 - alpaka 3.x
 - Module- and backend-specific dependencies (see below)
 
@@ -50,7 +50,7 @@ Then in your ``CMakeLists.txt``:
 
 .. code-block:: cmake
 
-   cmake_minimum_required(VERSION 3.25)
+   cmake_minimum_required(VERSION 3.25.2)
    project("myproject" CXX)
 
    add_subdirectory(extern/alpaka)

@@ -10,6 +10,7 @@
 #include <alpaka/onHost/interface.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <exception>
 #include <optional>
 #include <tuple>
 
@@ -49,9 +50,16 @@ namespace alpakaVendor::test
             SKIP("No device available for " << deviceSpec.getName());
         }
 
-        alpaka::onHost::Device device = devSelector.makeDevice(0);
-        UNSCOPED_INFO("Device: " << device.getName());
-        return device;
+        try
+        {
+            alpaka::onHost::Device device = devSelector.makeDevice(0);
+            UNSCOPED_INFO("Device: " << device.getName());
+            return device;
+        }
+        catch(std::exception const& e)
+        {
+            SKIP("Device " << deviceSpec.getName() << " is not usable: " << e.what());
+        }
     }
 
     /** Takes a test configuration and create the device 0 and extract the executor.

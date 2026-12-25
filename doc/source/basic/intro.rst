@@ -52,6 +52,6 @@ Requirements
 ------------
 
 - C++20 compiler (GCC 13+, Clang 16+, MSVC 2022+)
-- CMake 3.25 or later
+- CMake 3.25.2 or later
 - alpaka 3.x
 - Backend-specific dependencies (see :doc:`install`)
