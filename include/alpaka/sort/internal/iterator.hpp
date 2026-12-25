@@ -271,6 +271,14 @@ namespace alpaka::sort::internal
         T_KeyReference key;
         T_ValueReference value;
 
+        ALPAKA_FN_HOST_ACC constexpr ZipReference(T_KeyReference key_, T_ValueReference value_)
+            : key(key_)
+            , value(value_)
+        {
+        }
+
+        ALPAKA_FN_HOST_ACC constexpr ZipReference(ZipReference const&) = default;
+
         ALPAKA_FN_HOST_ACC ZipReference const& operator=(ZipReference const& other) const
         {
             key = other.key;
