@@ -22,6 +22,7 @@ env:
     -Dalpaka_FAST_MATH=OFF
     -DalpakaV_TESTS=ON
     -DalpakaV_DOCS=ON
+    -DalpakaV_SORT=ON
 
 jobs:
   pre-commit:
@@ -45,9 +46,9 @@ jobs:
           - { compiler: gcc, version: "12", cuda: "no", hip: "no", container: "ubuntu:24.04",
               env: { APCI_DEVICE_COMPILER: gcc@12, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON } }
           - { compiler: gcc, version: "13", cuda: "no", hip: "no", container: "ubuntu:24.04",
-              env: { APCI_DEVICE_COMPILER: gcc@13, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON } }
+              env: { APCI_DEVICE_COMPILER: gcc@13, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON, APCI_SORT_BACKEND: omp } }
           - { compiler: gcc, version: "14", cuda: "no", hip: "no", container: "ubuntu:24.04",
-              env: { APCI_DEVICE_COMPILER: gcc@14, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON } }
+              env: { APCI_DEVICE_COMPILER: gcc@14, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON, APCI_SORT_BACKEND: tbb } }
           - { compiler: gcc, version: "15", cuda: "no", hip: "no", container: "gcc:15.1.0",
               env: { APCI_DEVICE_COMPILER: gcc@15, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON } }
           - { compiler: gcc, version: "16", cuda: "no", hip: "no", container: "gcc:16.2.0",
@@ -56,7 +57,7 @@ jobs:
           - { compiler: clang, version: "17", cuda: "no", hip: "no", container: "ubuntu:24.04",
               env: { APCI_DEVICE_COMPILER: clang@17, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON } }
           - { compiler: clang, version: "18", cuda: "no", hip: "no", container: "ubuntu:24.04",
-              env: { APCI_DEVICE_COMPILER: clang@18, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON } }
+              env: { APCI_DEVICE_COMPILER: clang@18, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON, APCI_SORT_BACKEND: omp } }
           - { compiler: clang, version: "19", cuda: "no", hip: "no", container: "ubuntu:24.04",
               env: { APCI_DEVICE_COMPILER: clang@19, APCI_CMAKE: 3.28.3, APCI_RUN_CTEST: ON } }
           - { compiler: clang, version: "20", cuda: "no", hip: "no", container: "ubuntu:24.04",
@@ -177,6 +178,14 @@ jobs:
         if: matrix.config.compiler == 'icpx'
         run: |
           apt-get install -y intel-oneapi-mkl-devel
+
+      - name: Install sort CPU dependencies
+        if: env.APCI_SORT_BACKEND == 'omp' || env.APCI_SORT_BACKEND == 'tbb'
+        run: |
+          apt-get install -y libthrust-dev
+          if [ "${APCI_SORT_BACKEND}" = "tbb" ]; then
+            apt-get install -y libtbb-dev
+          fi
 
       - name: Install GCC
         if: matrix.config.compiler == 'gcc'
@@ -302,6 +311,24 @@ jobs:
             CMAKE_FLAGS="${CMAKE_FLAGS} -Dalpaka_DEP_OMP=OFF -DalpakaV_DEP_ONEMKL=ON"
           fi
 
+          # Sorting module: serial everywhere; OMP/TBB on selected CPU rows; oneDPL on the icpx rows.
+          SORT_BACKEND="${APCI_SORT_BACKEND:-serial}"
+          if [ "${SORT_BACKEND}" = "omp" ]; then
+            CMAKE_FLAGS="${CMAKE_FLAGS} -DalpakaV_SORT_THRUST_OMP=ON"
+          elif [ "${SORT_BACKEND}" = "tbb" ]; then
+            # TBB is the only built host sort backend on this row: disable OpenMP so the omitted default
+            # executor resolves to CpuTbbBlocks instead of an unbacked CpuOmpBlocks.
+            CMAKE_FLAGS="${CMAKE_FLAGS} -DalpakaV_SORT_THRUST_TBB=ON -Dalpaka_DEP_OMP=OFF"
+          fi
+          if [ "${{ matrix.config.compiler }}" = "icpx" ]; then
+            if sycl-ls 2>/dev/null | grep -q '\[' && \
+               find /opt/intel/oneapi -path '*cmake/oneDPL*' -name '*.cmake' -print -quit 2>/dev/null | grep -q .; then
+              CMAKE_FLAGS="${CMAKE_FLAGS} -DalpakaV_SORT_ONEDPL=ON"
+            else
+              echo "oneDPL package or SYCL device not available; sort oneDPL backend disabled for this CI row"
+            fi
+          fi
+
           # Sanitizer flags
           if [ "${{ matrix.config.sanitizer }}" = "asan" ]; then
             CMAKE_FLAGS="${CMAKE_FLAGS} -Dalpaka_ASAN=ON"
@@ -322,7 +349,10 @@ jobs:
 
       - name: Run tests
         if: matrix.config.cuda == 'no' && matrix.config.hip == 'no'
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          ctest --test-dir build --output-on-failure
+          ctest --test-dir build -N -L sort | tee sort-tests.txt
+          grep -Eq "Total Tests: [1-9]" sort-tests.txt
 
   ci-jobmatrix:
     name: ci-jobmatrix

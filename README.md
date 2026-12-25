@@ -15,7 +15,8 @@ Write once, run on any hardware — CPU, NVIDIA GPU, AMD GPU, or Intel GPU.
 |--------|--------|-------------|
 | **FFT** | Available | 1D/2D/3D C2C, R2C/C2R transforms with batched and in-place support |
 | **BLAS** | Available | BLAS Level-1, GEMV, GEMM, strided batched GEMM, TRSM, and the rank-k updates SYRK (real symmetric) and HERK (complex Hermitian) |
-| **Parallel Primitives** | Planned | Elementwise transforms, sorting, scans, reductions, and related building blocks |
+| **Sorting** | Available | Whole-view and axis-slice sort, key/value sort, argsort, stable variants, and a NaN-last tutorial comparator |
+| **Parallel Primitives** | Planned | Elementwise transforms, scans, reductions, and related building blocks |
 
 - **Portable**: Single codebase targeting CPU (FFTW/OpenBLAS), NVIDIA GPU (cuFFT/cuBLAS), AMD GPU (rocFFT/rocBLAS), and Intel GPU (oneMKL DFT/BLAS) through alpaka's backend abstraction.
 - **Type-safe**: Strong typing for real and complex value types with compile-time dimension selection (1D, 2D, 3D).
@@ -110,6 +111,13 @@ target_link_libraries(your_target PRIVATE alpakaVendor::alpakaVendor)
 | `alpakaV_DEP_ROCFFT` | `OFF`            | Enable rocFFT HIP backend |
 | `alpakaV_DEP_ROCBLAS` | `OFF`         | Enable rocBLAS HIP backend |
 | `alpakaV_DEP_ONEMKL` | `OFF`            | Enable oneMKL DFT and BLAS oneAPI backends |
+| `alpakaV_SORT` | `OFF`            | Enable the sorting module and its tests |
+| `alpakaV_SORT_THRUST_OMP` | `OFF`    | Enable the Thrust OpenMP sorting backend |
+| `alpakaV_SORT_THRUST_TBB` | `OFF`    | Enable the Thrust TBB sorting backend |
+| `alpakaV_SORT_THRUST_CUDA` | `OFF`   | Enable the CUDA Thrust sorting backend (requires OMP) |
+| `alpakaV_SORT_ROCTHRUST` | `OFF`     | Enable the HIP rocThrust sorting backend |
+| `alpakaV_SORT_ONEDPL` | `OFF`        | Enable the oneDPL SYCL CPU and Intel GPU sorting backend |
+| `alpakaV_SORT_REQUIRE_DEVICES` | `OFF` | Fail sort tests instead of skipping when a device is unavailable |
 | `alpakaV_TESTS` | `ON` (top-level) | Build tests |
 | `alpakaV_DOCS` | `OFF`            | Build documentation |
 

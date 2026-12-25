@@ -16,6 +16,7 @@ alpakaVendor provides header-only C++20 abstractions for accelerated math operat
 
    fft/index.rst
    blas/index.rst
+   sort/index.rst
    primitives/index.rst
 
 .. toctree::

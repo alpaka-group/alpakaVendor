@@ -12,8 +12,11 @@ FFT
 BLAS
    Available. Covers Level-1 vector routines, GEMV, GEMM, strided batched GEMM, and triangular solve.
 
+Sorting
+   Available. Covers whole-view and axis-slice sort, key/value sort, argsort, and stable variants on host and accelerator backends.
+
 Parallel primitives
-   Planned. Intended for data-parallel building blocks such as elementwise transforms, sorting, scans, and reductions.
+   Planned. Intended for data-parallel building blocks such as elementwise transforms, scans, and reductions.
 
 Documentation layout convention
 --------------------------------

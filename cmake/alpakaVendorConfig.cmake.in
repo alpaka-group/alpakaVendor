@@ -1,6 +1,52 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
+
+# Enable the bundled-alpaka device dependencies selected by the installed sorting backends before find_package(alpaka)
+# so alpaka creates the matching device targets and flags for this package.
+if(@alpakaV_SORT_THRUST_CUDA@)
+    if(DEFINED alpaka_DEP_CUDA AND NOT alpaka_DEP_CUDA)
+        message(
+            FATAL_ERROR
+            "alpakaVendor was installed with CUDA sorting (alpakaV_SORT_THRUST_CUDA) and requires alpaka_DEP_CUDA=ON "
+            "when finding alpaka. Remove -Dalpaka_DEP_CUDA=OFF."
+        )
+    endif()
+    set(alpaka_DEP_CUDA ON CACHE BOOL "Enable the CUDA alpaka dependency (required by alpakaVendor sort)." FORCE)
+endif()
+if(@alpakaV_SORT_ROCTHRUST@)
+    if(DEFINED alpaka_DEP_HIP AND NOT alpaka_DEP_HIP)
+        message(
+            FATAL_ERROR
+            "alpakaVendor was installed with HIP sorting (alpakaV_SORT_ROCTHRUST) and requires alpaka_DEP_HIP=ON when "
+            "finding alpaka. Remove -Dalpaka_DEP_HIP=OFF."
+        )
+    endif()
+    set(alpaka_DEP_HIP ON CACHE BOOL "Enable the HIP alpaka dependency (required by alpakaVendor sort)." FORCE)
+endif()
+if(@alpakaV_SORT_ONEDPL@)
+    if(DEFINED alpaka_DEP_ONEAPI AND NOT alpaka_DEP_ONEAPI)
+        message(
+            FATAL_ERROR
+            "alpakaVendor was installed with oneDPL sorting (alpakaV_SORT_ONEDPL) and requires alpaka_DEP_ONEAPI=ON "
+            "when finding alpaka. Remove -Dalpaka_DEP_ONEAPI=OFF."
+        )
+    endif()
+    set(alpaka_DEP_ONEAPI ON CACHE BOOL "Enable the oneAPI alpaka dependency (required by alpakaVendor sort)." FORCE)
+endif()
+if(@alpakaV_SORT_THRUST_TBB@)
+    if(DEFINED alpaka_DEP_TBB AND NOT alpaka_DEP_TBB)
+        message(
+            FATAL_ERROR
+            "alpakaVendor was installed with TBB sorting (alpakaV_SORT_THRUST_TBB) and requires alpaka_DEP_TBB=ON "
+            "when finding alpaka so CpuTbbBlocks is supported. Remove -Dalpaka_DEP_TBB=OFF."
+        )
+    endif()
+    set(alpaka_DEP_TBB ON CACHE BOOL "Enable the TBB alpaka dependency (required by alpakaVendor sort)." FORCE)
+    # alpaka::host links TBB when alpaka_DEP_TBB is enabled, so TBB must be found before find_dependency(alpaka).
+    find_dependency(TBB CONFIG REQUIRED)
+endif()
+
 find_dependency(alpaka REQUIRED CONFIG)
 
 if(@alpakaV_DEP_FFTW@ OR @alpakaV_DEP_OPENBLAS@)
@@ -31,8 +77,56 @@ if(@alpakaV_DEP_ONEMKL@)
     find_dependency(MKL REQUIRED CONFIG)
 endif()
 
+# Sorting vendor dependencies are recreated here without absolute build-machine paths. The consumer must make the
+# selected packages discoverable: Thrust (Thrust_DIR or CMAKE_PREFIX_PATH), OpenMP, TBB (TBB_DIR/CMAKE_PREFIX_PATH),
+# rocthrust (rocthrust_DIR/CMAKE_PREFIX_PATH), or oneDPL (oneDPL_DIR plus the oneAPI SYCL environment).
+if(@alpakaV_SORT_THRUST_OMP@ OR @alpakaV_SORT_THRUST_CUDA@)
+    find_dependency(Thrust REQUIRED CONFIG)
+    find_dependency(OpenMP REQUIRED)
+    if(NOT TARGET AlpakaSortThrust)
+        if(@alpakaV_SORT_THRUST_CUDA@)
+            thrust_create_target(AlpakaSortThrust HOST OMP DEVICE CUDA)
+        else()
+            thrust_create_target(AlpakaSortThrust HOST OMP DEVICE OMP)
+        endif()
+    endif()
+endif()
+
+if(@alpakaV_SORT_THRUST_TBB@)
+    find_dependency(Thrust REQUIRED CONFIG)
+    if(NOT TARGET AlpakaSortThrustTBB)
+        thrust_create_target(AlpakaSortThrustTBB HOST TBB DEVICE TBB)
+    endif()
+endif()
+
+if(@alpakaV_SORT_ROCTHRUST@)
+    find_dependency(rocthrust CONFIG REQUIRED)
+endif()
+
+if(@alpakaV_SORT_ONEDPL@)
+    find_dependency(oneDPL CONFIG REQUIRED)
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/alpakaVendorTargets.cmake")
 
 if(TARGET alpakaVendor::alpakaVendor)
     set_property(TARGET alpakaVendor::alpakaVendor APPEND PROPERTY INTERFACE_LINK_LIBRARIES alpaka::alpaka)
+    if(@alpakaV_SORT_THRUST_CUDA@)
+        if(NOT TARGET alpaka::cuda)
+            message(FATAL_ERROR "alpakaVendor CUDA sorting requires the alpaka::cuda target.")
+        endif()
+        set_property(TARGET alpakaVendor::alpakaVendor APPEND PROPERTY INTERFACE_LINK_LIBRARIES alpaka::cuda)
+    endif()
+    if(@alpakaV_SORT_ROCTHRUST@)
+        if(NOT TARGET alpaka::hip)
+            message(FATAL_ERROR "alpakaVendor HIP sorting requires the alpaka::hip target.")
+        endif()
+        set_property(TARGET alpakaVendor::alpakaVendor APPEND PROPERTY INTERFACE_LINK_LIBRARIES alpaka::hip)
+    endif()
+    if(@alpakaV_SORT_ONEDPL@)
+        if(NOT TARGET alpaka::oneapi)
+            message(FATAL_ERROR "alpakaVendor oneDPL sorting requires the alpaka::oneapi target.")
+        endif()
+        set_property(TARGET alpakaVendor::alpakaVendor APPEND PROPERTY INTERFACE_LINK_LIBRARIES alpaka::oneapi)
+    endif()
 endif()
