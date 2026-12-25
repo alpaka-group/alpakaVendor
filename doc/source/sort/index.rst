@@ -195,9 +195,11 @@ Every call owns its temporary workspace. There is no global scratch buffer.
 Workspaces are allocated with ``alpaka::onHost::allocDeferred`` on host, CUDA
 and oneAPI queues and with the synchronous device allocator on HIP, then
 released by a deferred ``keepAlive`` marker queued after the sorting work on
-the same queue. Sorting work and the release marker are ordered on the queue,
-so a blocking queue returns after the work completes and a nonblocking queue
-completes after ``alpaka::onHost::wait(queue)``.
+the same queue. The HIP workspace allocator avoids both deferred async
+allocation and managed memory, which are unavailable on the validated ROCm
+7.2.0 gfx1100 platform. Sorting work and the release marker are ordered on the
+queue, so a blocking queue returns after the work completes and a nonblocking
+queue completes after ``alpaka::onHost::wait(queue)``.
 
 Operands and the workspace must stay alive until the queue operation is
 complete. The wrapper captures descriptors, the comparator by value and the
@@ -284,8 +286,11 @@ Known limitations
 - HIP workspace allocation uses the synchronous device allocator on
   ``api::Hip`` queues because ``hipMallocAsync`` returned
   ``hipErrorOutOfMemory`` on ROCm 7.2.0 with a gfx1100 device even with free
-  memory available. Release is still deferred through ``keepAlive`` after the
-  sorting work.
+  memory available. Managed memory is unavailable on the same platform:
+  ``hipMallocManaged`` returns ``hipErrorOutOfMemory`` even for 256 bytes, so
+  ``alpaka::onHost::allocUnified`` and HIP tests that need host access use
+  device allocations with explicit queue staging copies. Release is still
+  deferred through ``keepAlive`` after the sorting work.
 - Intel GPUs whose SYCL device reports no ``fp64`` aspect skip double
   precision tests with an explicit skip record. The double sort itself is
   compiled and gated by the device query.

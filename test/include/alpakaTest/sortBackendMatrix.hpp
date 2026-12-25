@@ -26,15 +26,17 @@ namespace alpakaVendor::test::sort
         return alpaka::onHost::alloc<T>(device, alpaka::Vec<std::size_t, 1u>{count == 0u ? 1u : count});
     }
 
-    /** Allocate a buffer that both the device and the host can access directly. */
+    /** Allocate a buffer that both the device and the host can access directly when the platform supports it.
+     *
+     * ROCm 7.2.0 on gfx1100 rejects hipMallocManaged with hipErrorOutOfMemory, so HIP uses a device allocation
+     * and the queue-ordering test stages host data with explicit queue copies.
+     */
     template<typename T, typename T_Device>
     [[nodiscard]] inline auto allocHostVisible(T_Device const& device, std::size_t count)
     {
         using Api = std::remove_cvref_t<decltype(alpaka::getApi(device))>;
         auto const extents = alpaka::Vec<std::size_t, 1u>{count == 0u ? 1u : count};
-        if constexpr(
-            std::same_as<Api, alpaka::api::Cuda> || std::same_as<Api, alpaka::api::Hip>
-            || std::same_as<Api, alpaka::api::OneApi>)
+        if constexpr(std::same_as<Api, alpaka::api::Cuda> || std::same_as<Api, alpaka::api::OneApi>)
             return alpaka::onHost::allocUnified<T>(device, extents);
         else
             return alpaka::onHost::alloc<T>(device, extents);
@@ -179,6 +181,17 @@ namespace alpakaVendor::test::sort
         }
     }
 
+    /** Stateful comparator at namespace scope because nvcc cannot mangle function-local types in device kernels. */
+    struct DescendingLess
+    {
+        bool descending = false;
+
+        ALPAKA_FN_HOST_ACC bool operator()(int a, int b) const
+        {
+            return descending ? a > b : a < b;
+        }
+    };
+
     /** Comparator capture by value and stable signed-zero ties on one backend. */
     template<typename T_Device, typename T_Queue, typename T_Exec>
     void runBackendComparatorLifetimeAndSignedZero(T_Device const& device, T_Queue& queue, T_Exec const exec)
@@ -192,16 +205,6 @@ namespace alpakaVendor::test::sort
             uploadValues(device, queue, buffer, values);
             auto view = alpaka::makeView(device, buffer.data(), Vec1{values.size()});
             {
-                struct DescendingLess
-                {
-                    bool descending = false;
-
-                    ALPAKA_FN_HOST_ACC bool operator()(int a, int b) const
-                    {
-                        return descending ? a > b : a < b;
-                    }
-                };
-
                 DescendingLess comparator{true};
                 alpaka::sort::onHost::sort(queue, exec, view, comparator);
             }
@@ -751,24 +754,34 @@ namespace alpakaVendor::test::sort
         (void) exec;
     }
 
-    /** Queued fill/copy -> sort -> consumer copy with one final wait, using host-visible buffers. */
+    /** Queued fill/copy -> sort -> consumer copy with one final wait; host-visible where supported. */
     template<typename T_Device, typename T_Queue, typename T_Exec>
     void runBackendQueueOrdering(T_Device const& device, T_Queue& queue, T_Exec const exec)
     {
+        using Api = std::remove_cvref_t<decltype(alpaka::getApi(device))>;
+        constexpr bool hostVisible = !std::same_as<Api, alpaka::api::Hip>;
         using Vec1 = alpaka::Vec<std::size_t, 1u>;
         constexpr std::size_t count = 64u;
         std::vector<std::int32_t> source(count);
         for(std::size_t i = 0u; i < count; ++i)
             source[i] = static_cast<std::int32_t>((i * 37u) % 101u);
 
+        auto hostDevice = alpaka::onHost::makeHostDevice();
         auto keyBuffer = allocHostVisible<std::int32_t>(device, count);
         auto outBuffer = allocHostVisible<std::int32_t>(device, count);
         auto sourceBuffer = allocHostVisible<std::int32_t>(device, count);
         auto keyView = alpaka::makeView(device, keyBuffer.data(), Vec1{count});
         auto outView = alpaka::makeView(device, outBuffer.data(), Vec1{count});
         auto sourceView = alpaka::makeView(device, sourceBuffer.data(), Vec1{count});
-        for(std::size_t i = 0u; i < count; ++i)
-            sourceBuffer.data()[i] = source[i];
+        if constexpr(hostVisible)
+        {
+            for(std::size_t i = 0u; i < count; ++i)
+                sourceBuffer.data()[i] = source[i];
+        }
+        else
+        {
+            uploadToDevice(queue, hostDevice, sourceBuffer, source);
+        }
 
         alpaka::onHost::fill(queue, keyView, 0);
         alpaka::onHost::memcpy(queue, keyView, sourceView);
@@ -777,12 +790,18 @@ namespace alpakaVendor::test::sort
         alpaka::onHost::wait(queue);
 
         auto expected = sortedCopy(source, std::less<std::int32_t>{});
-        auto readHost = [&](auto const& buffer)
+        auto readHost = [&](auto& buffer)
         {
-            std::vector<std::int32_t> values(count);
-            for(std::size_t i = 0u; i < count; ++i)
-                values[i] = buffer.data()[i];
-            return values;
+            using T = std::remove_cvref_t<decltype(*buffer.data())>;
+            if constexpr(hostVisible)
+            {
+                std::vector<T> values(count);
+                for(std::size_t i = 0u; i < count; ++i)
+                    values[i] = buffer.data()[i];
+                return values;
+            }
+            else
+                return downloadFromDevice<T>(queue, hostDevice, buffer, count);
         };
         CHECK(readHost(outBuffer) == expected);
         CHECK(readHost(keyBuffer) == expected);
@@ -799,14 +818,10 @@ namespace alpakaVendor::test::sort
         auto valueBuffer = allocHostVisible<std::uint32_t>(device, count);
         auto keyView2 = alpaka::makeView(device, keyBuffer2.data(), Vec1{count});
         auto valueView = alpaka::makeView(device, valueBuffer.data(), Vec1{count});
-        for(std::size_t i = 0u; i < count; ++i)
-        {
-            keyBuffer2.data()[i] = 0;
-            valueBuffer.data()[i] = 0u;
-        }
-        auto hostDevice = alpaka::onHost::makeHostDevice();
         auto duplicateKeyView = alpaka::makeView(hostDevice, duplicateKeys.data(), Vec1{count});
         auto idView = alpaka::makeView(hostDevice, ids.data(), Vec1{count});
+        alpaka::onHost::fill(queue, keyView2, 0);
+        alpaka::onHost::fill(queue, valueView, 0u);
         alpaka::onHost::memcpy(queue, keyView2, duplicateKeyView);
         alpaka::onHost::memcpy(queue, valueView, idView);
         alpaka::sort::onHost::stableSortByKey(queue, exec, keyView2, valueView);
@@ -815,19 +830,21 @@ namespace alpakaVendor::test::sort
 
         auto expectedDuplicateKeys = sortedCopy(duplicateKeys, std::less<std::int32_t>{});
         CHECK(readHost(keyBuffer2) == expectedDuplicateKeys);
+        auto const outValues = readHost(outBuffer);
+        auto const valueValues = readHost(valueBuffer);
         for(std::size_t i = 0u; i < count; ++i)
         {
             if(i > 0u)
-                CHECK(outBuffer.data()[i - 1u] <= outBuffer.data()[i]);
-            std::uint32_t const id = valueBuffer.data()[i];
+                CHECK(outValues[i - 1u] <= outValues[i]);
+            std::uint32_t const id = valueValues[i];
             REQUIRE(id < count);
-            CHECK(outBuffer.data()[i] == static_cast<std::int32_t>(id % 7u));
+            CHECK(outValues[i] == static_cast<std::int32_t>(id % 7u));
         }
         // Stable pairing: equal keys keep increasing ids within each key group.
         for(std::size_t i = 1u; i < count; ++i)
         {
-            if(outBuffer.data()[i - 1u] == outBuffer.data()[i])
-                CHECK(valueBuffer.data()[i - 1u] < valueBuffer.data()[i]);
+            if(outValues[i - 1u] == outValues[i])
+                CHECK(valueValues[i - 1u] < valueValues[i]);
         }
     }
 } // namespace alpakaVendor::test::sort

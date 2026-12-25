@@ -60,9 +60,10 @@ namespace alpaka::sort::internal
         /** Allocate the workspace storage for a queue API.
          *
          * Host, CUDA and oneAPI use the deferred queue allocator so scratch memory is stream ordered. ROCm 7.2.0
-         * on gfx1100 rejects hipMallocAsync with hipErrorOutOfMemory even when memory is available, so HIP uses the
-         * synchronous device allocator and relies on keepAlive() to release it only after the queue passed the
-         * sorting work. The public queue semantics do not change: no device synchronize is issued.
+         * on gfx1100 rejects both hipMallocAsync and hipMallocManaged with hipErrorOutOfMemory even when memory is
+         * available, so HIP uses the synchronous device allocator and relies on keepAlive() to release it only after
+         * the queue passed the sorting work. The public queue semantics do not change: no device synchronize is
+         * issued.
          */
         template<typename T_Element, typename T_Queue>
         [[nodiscard]] static auto allocateBuffer(T_Queue const& queue, std::size_t count)
@@ -107,16 +108,21 @@ namespace alpaka::sort::internal
             auto keepAliveBuffer = holder->buffer;
             T_Queue queueCopy = queue;
             auto releaseNoted = std::make_shared<std::atomic<bool>>(false);
-            workspace.m_keepAlive = [keepAliveBuffer, queueCopy, releaseNoted]() mutable
+            workspace.m_keepAlive = [keepAliveBuffer, queueCopy, releaseNoted]()
             {
                 if(releaseNoted->exchange(true, std::memory_order_acq_rel))
                     return;
                 auto queueRef = queueCopy;
-                std::optional<decltype(keepAliveBuffer)> deferredBuffer{std::in_place, keepAliveBuffer};
+                // The deferred task is stored and invoked through a const callable by several queue backends
+                // (for example syclGeneric::Queue captures the task as const). Keep the mutable buffer owner
+                // behind a shared pointer so the queued lambda itself stays const-invocable and still owns the
+                // buffer copy until the queue reaches this point.
+                auto deferredBuffer
+                    = std::make_shared<std::optional<decltype(keepAliveBuffer)>>(std::in_place, keepAliveBuffer);
                 queueRef.enqueueHostFnDeferred(
-                    [deferredBuffer = std::move(deferredBuffer), releaseNoted]() mutable
+                    [deferredBuffer, releaseNoted]()
                     {
-                        deferredBuffer.reset();
+                        deferredBuffer->reset();
                         (void) releaseNoted;
                         testing::noteWorkspaceDeallocation();
                     });

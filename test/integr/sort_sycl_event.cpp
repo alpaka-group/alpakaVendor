@@ -8,12 +8,10 @@
 #include <algorithm>
 #include <alpakaTest/sortDeviceGate.hpp>
 #include <alpakaTest/sortHelpers.hpp>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <string_view>
-#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -46,37 +44,6 @@ namespace
             return instance;
         }
     };
-
-    /** Submit a native host_task gate on the SYCL queue. The task holds the in-order queue until release is set. */
-    template<typename T_Queue>
-    void submitNativeGate(T_Queue& queue, std::atomic<bool>& started, std::atomic<bool>& release)
-    {
-        auto nativeQueue = queue.getNativeHandle();
-        nativeQueue.submit(
-            [&started, &release](sycl::handler& cgh)
-            {
-                cgh.host_task(
-                    [&started, &release]()
-                    {
-                        started.store(true, std::memory_order_release);
-                        while(!release.load(std::memory_order_acquire))
-                            std::this_thread::yield();
-                    });
-            });
-    }
-
-    void waitForFlag(std::atomic<bool>& flag)
-    {
-        while(!flag.load(std::memory_order_acquire))
-            std::this_thread::yield();
-    }
-
-    /** Wait a bounded number of scheduler yields so an erroneously non-blocking call is caught before release. */
-    void giveEarlyReturnChance()
-    {
-        for(int i = 0; i < 20000; ++i)
-            std::this_thread::yield();
-    }
 
     /** Direct host readback through USM shared storage without any queue copy after completion. */
     template<typename T_Device>
@@ -158,42 +125,41 @@ namespace
             checkPaddingUntouched(hostPadded, buffer.data(), storageSize * sizeof(int), snapshot);
         }
 
-        // Nonblocking queue with a native gate task: onHost::wait(queue) must block behind the gate and observe the
-        // completed sort/scatter as soon as the gate is released.
+        // Nonblocking queue with a native SYCL consumer chained directly behind sort, without an intermediate
+        // wait. The consumer must observe the scattered result, so the backend's sort work is bridged onto the
+        // native in-order queue before sort() returns, and one onHost::wait(queue) followed by direct shared
+        // storage reads is sufficient. oneDPL blocks at submission behind an active host_task, so this uses a
+        // native kernel instead of a host_task gate.
         {
             constexpr std::size_t count = 64u;
             std::vector<int> source(count);
             for(std::size_t i = 0u; i < count; ++i)
                 source[i] = static_cast<int>((i * 29u) % 97u);
             auto buffer = alpaka::onHost::allocUnified<int>(device, Vec1{count});
+            auto consumer = alpaka::onHost::allocUnified<int>(device, Vec1{count});
+            std::vector<int> const sentinel(count, -1);
             auto setupQueue = device.makeQueue();
             uploadToDevice(setupQueue, hostDevice, buffer, source);
+            uploadToDevice(setupQueue, hostDevice, consumer, sentinel);
             auto queue = device.makeQueue();
             auto view = alpaka::makeView(buffer);
 
-            std::atomic<bool> gateStarted{false};
-            std::atomic<bool> release{false};
-            submitNativeGate(queue, gateStarted, release);
             alpaka::sort::onHost::sort(queue, alpaka::exec::oneApi, view);
-
-            std::atomic<bool> waitStarted{false};
-            std::atomic<bool> waitDone{false};
-            std::thread waiter(
-                [&]()
-                {
-                    waitStarted.store(true, std::memory_order_release);
-                    alpaka::onHost::wait(queue);
-                    waitDone.store(true, std::memory_order_release);
-                });
-            waitForFlag(gateStarted);
-            waitForFlag(waitStarted);
-            giveEarlyReturnChance();
-            CHECK(!waitDone.load(std::memory_order_acquire));
-            release.store(true, std::memory_order_release);
-            waiter.join();
+            int* sortedPtr = buffer.data();
+            int* consumerPtr = consumer.data();
+            auto nativeQueue = queue.getNativeHandle();
+            nativeQueue.parallel_for(
+                sycl::range<1>(count),
+                [=](sycl::id<1> idx) { consumerPtr[idx[0]] = sortedPtr[idx[0]]; });
+            alpaka::onHost::wait(queue);
             auto const expected = sortedCopy(source, std::less<int>{});
             for(std::size_t i = 0u; i < count; ++i)
+            {
                 CHECK(buffer.data()[i] == expected[i]);
+                CHECK(consumer.data()[i] == expected[i]);
+            }
+            checkRecord();
+            CHECK(recorder.records.back().path == alpaka::sort::internal::testing::Path::contiguousPointer);
         }
 
         // Blocking padded sort: sort() must return with the scatter complete, read directly from shared storage.
@@ -226,41 +192,35 @@ namespace
             checkPaddingUntouched(hostPadded, buffer.data(), storageSize * sizeof(int), snapshot);
         }
 
-        // Blocking queue with a native gate task: sort() must not return while the gate holds. A backend that
-        // returns a default or otherwise early completion event returns here before the gate is released.
+        // Blocking queue with a prior native SYCL kernel queued without a wait: sort() must not return before
+        // both the prior native work and its own scatter complete. A backend with an early or default completion
+        // event returns before the copy kernel and leaves the sentinel in place.
         {
             constexpr std::size_t count = 64u;
             std::vector<int> source(count);
             for(std::size_t i = 0u; i < count; ++i)
                 source[i] = static_cast<int>((i * 29u) % 97u);
+            auto sourceBuffer = alpaka::onHost::allocUnified<int>(device, Vec1{count});
             auto buffer = alpaka::onHost::allocUnified<int>(device, Vec1{count});
+            std::vector<int> const sentinel(count, -1);
             auto setupQueue = device.makeQueue();
-            uploadToDevice(setupQueue, hostDevice, buffer, source);
+            uploadToDevice(setupQueue, hostDevice, sourceBuffer, source);
+            uploadToDevice(setupQueue, hostDevice, buffer, sentinel);
             auto queue = device.makeQueue(alpaka::queueKind::blocking);
+
+            int* sourcePtr = sourceBuffer.data();
+            int* bufferPtr = buffer.data();
+            auto nativeQueue = queue.getNativeHandle();
+            nativeQueue.parallel_for(
+                sycl::range<1>(count),
+                [=](sycl::id<1> idx) { bufferPtr[idx[0]] = sourcePtr[idx[0]]; });
             auto view = alpaka::makeView(buffer);
-
-            std::atomic<bool> gateStarted{false};
-            std::atomic<bool> release{false};
-            submitNativeGate(queue, gateStarted, release);
-
-            std::atomic<bool> sortStarted{false};
-            std::atomic<bool> sortDone{false};
-            std::thread sorter(
-                [&]()
-                {
-                    sortStarted.store(true, std::memory_order_release);
-                    alpaka::sort::onHost::sort(queue, alpaka::exec::oneApi, view);
-                    sortDone.store(true, std::memory_order_release);
-                });
-            waitForFlag(gateStarted);
-            waitForFlag(sortStarted);
-            giveEarlyReturnChance();
-            CHECK(!sortDone.load(std::memory_order_acquire));
-            release.store(true, std::memory_order_release);
-            sorter.join();
+            alpaka::sort::onHost::sort(queue, alpaka::exec::oneApi, view);
             auto const expected = sortedCopy(source, std::less<int>{});
             for(std::size_t i = 0u; i < count; ++i)
                 CHECK(buffer.data()[i] == expected[i]);
+            checkRecord();
+            CHECK(recorder.records.back().path == alpaka::sort::internal::testing::Path::contiguousPointer);
         }
 
         Recorder::active() = nullptr;

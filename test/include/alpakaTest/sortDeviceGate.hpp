@@ -17,7 +17,7 @@ namespace alpakaVendor::test::sort
      * (for example ALPAKAV_SORT_REQUIRE_CUDA=1) so a missing device fails instead of silently skipping every test.
      * Developer runs leave both unset and keep the Catch2 SKIP behaviour.
      */
-    [[nodiscard]] inline bool deviceIsRequired(char const* envName) noexcept
+    [[nodiscard]] inline bool deviceIsRequired([[maybe_unused]] char const* envName) noexcept
     {
 #if defined(ALPAKAV_SORT_REQUIRE_DEVICES) && ALPAKAV_SORT_REQUIRE_DEVICES
         return true;
